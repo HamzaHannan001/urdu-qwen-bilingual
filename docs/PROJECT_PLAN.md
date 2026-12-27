@@ -7,13 +7,23 @@
 > **Changes since this plan was written** (the code is authoritative where they differ):
 > - **Judge (§4.2):** `eval/judge.py` supports Gemini (`gemini-2.5-flash`, free tier), Groq, OpenAI and Anthropic backends. The notebook and `run_local.ps1` use whichever API key is set, so the judge may not be `claude-opus-5-5`. State the judge model in the report.
 > - **Translation prompts (§4.2):** FLORES+ is gated on Hugging Face. If access isn't granted, `build_eval_prompts` falls back to OPUS-100, which is Quran-heavy. Prefer FLORES+.
-> - **Fast plan:** `run_local.ps1` runs reduced budgets on an 8 GB laptop GPU: 30M-token main CPT, RQ1 at 50/75/90/100% Urdu × 5M tokens, SFT on 15k conversations for 1 epoch, and perplexity on 200k tokens. See the README. The Colab notebooks keep the budgets below.
+> - **Compute (December 2026):** every stage now runs **locally on a Mac Studio (M1 Max, 32 GB unified memory, about 150 GB free)**, not on Colab. See §0.1. The fast-plan budgets are used, and the Colab notebooks and `run_local.ps1` (Windows/CUDA) are kept only as alternatives.
+> - **Fast plan:** 30M-token main CPT, RQ1 at 50/75/90/100% Urdu × 5M tokens, SFT on 15k conversations for 1 epoch, and perplexity on 200k tokens. The full-plan budgets in §2–§4 are the upper bound.
+> - **Progress:** tracked in [`docs/TRACKER.md`](TRACKER.md).
 
 ---
 
 ## 0. What Assignment 1 already gives us (from `submission/`)
 
-**Assignment 1 data (Google Drive):** https://drive.google.com/drive/folders/1t7yA6X2kbKrWQQKJ1jt-8OS-pPrxtR2T. It holds `train_data/` (`train.txt`, `val.txt`, `test.txt`). Download it, or copy it to `My Drive/LLM Project/` for Colab.
+**Assignment 1 data (Google Drive):** https://drive.google.com/drive/folders/1t7yA6X2kbKrWQQKJ1jt-8OS-pPrxtR2T. It holds `train_data/` (`train.txt`, `val.txt`, `test.txt`). Download it to the Mac (for example `~/llm-project/train_data/`). Copying it to `My Drive/LLM Project/` is needed only for the Colab notebooks.
+
+### 0.1 Compute: Mac Studio (M1 Max, 32 GB)
+- **Backend:** PyTorch on Apple **MPS** (Metal). There is no CUDA, so `bitsandbytes` (8-bit Adam) is unavailable; use `adamw_torch`. The 32 GB of unified memory fits full fine-tuning of the 0.5B model (about 8 GB of weights, grads and Adam state, plus activations).
+- **Precision:** M1 has no native bf16, and MPS mixed precision is fragile, so train in **fp32**. Save finals in bf16 as before. Run inference (perplexity, generation, demo) in fp16 or fp32 on MPS.
+- **Settings:** `dataloader_num_workers=0`, `PYTORCH_ENABLE_MPS_FALLBACK=1` (unsupported ops fall back to the CPU), gradient checkpointing on, per-device batch 2–4 with accumulation for the same effective batch, SDPA attention.
+- **Throughput (to confirm with `--benchmark`):** expect roughly 1–2 k tok/s for full fine-tuning in fp32. The fast plan trains about 65 M tokens in total (30 M main CPT, 4 × 5 M ablations, 2 SFT runs), so about **12–20 hours of training**. Run overnight; runs resume from checkpoints. If the benchmark is slower than 1 k tok/s, use LoRA for the ablations or cut the main CPT to 20 M tokens.
+- **Storage (150 GB free):** about 1 GB for the A1 corpus, a few GB for English replay, mixtures and SFT data, about 5 GB of Hugging Face cache, and about 6 GB per live checkpoint (`save_total_limit: 1`, deleted after the final save). Under 40 GB in total.
+- **Code changes needed** (tracked in `docs/TRACKER.md`): MPS device and dtype selection in `train/config.py` and `eval/models.py` (they check only CUDA); device name and peak-memory reporting on MPS in `train/cpt.py` and `train/sft.py`; skip `torch.cuda.empty_cache()` on MPS in `eval/`; and a `run_local.sh` equivalent of `run_local.ps1` for macOS.
 
 | Asset (A1) | Where | Reuse in project |
 |---|---|---|
@@ -79,7 +89,7 @@ Processing steps:
 ### 2.1 Training method
 - `transformers` `Trainer` (or `trl.SFTTrainer` with `dataset_text_field` and packing), causal LM objective, packed 1,024-token blocks.
 - **Choose by compute:**
-  - **24 GB or larger GPU (A10/A100/L4), or Kaggle 2×T4 with DeepSpeed ZeRO-2:** full fine-tuning. A 0.5B model takes about 8 GB of weights, grads and Adam state, plus activations, with gradient checkpointing on. This adapts the Urdu embeddings best.
+  - **Mac Studio M1 Max, 32 GB (the machine in use), or a 24 GB+ GPU:** full fine-tuning. A 0.5B model takes about 8 GB of weights, grads and Adam state, plus activations, with gradient checkpointing on. This adapts the Urdu embeddings best.
   - **Fallback when memory is short:** LoRA with `r=64, alpha=128, dropout=0.05` on all linear layers, with **embeddings frozen**. Qwen2.5-0.5B ties its input and output embeddings, and `modules_to_save` would untie them. Full fine-tuning fits a T4, so it is the default. QLoRA is unnecessary at 0.5B.
 - **Main run:** Urdu:English **75:25**, budget ≈ 100 M tokens (scale to the compute you have), 1 epoch.
 
@@ -87,7 +97,7 @@ Processing steps:
 |---|---|---|
 | LR / schedule | 3e-5, cosine to 10% of peak, 2% warmup | 2e-4, cosine, 2% warmup |
 | Effective batch | 128 seq × 1,024 tok ≈ 131 k tok/step (per-device 4; accumulation derived from GPU count) | same |
-| Precision | bf16 (A100/L4); fp16 with loss scaling on T4 | same |
+| Precision | fp32 on the M1 Max (MPS); bf16 on A100/L4, fp16 on T4 | same |
 | Weight decay / clip | 0.1 / 1.0 | 0.0 / 1.0 |
 | Eval / save | every 200 steps on A1 `val.txt` plus the English val slice | same |
 
@@ -95,7 +105,7 @@ Processing steps:
 - **Output:** checkpoint `cpt-u75`, LoRA-merged if applicable, pushed to the Hub as `<org>/qwen2.5-0.5b-urdu-cpt`.
 
 ### 2.2 Throughput sanity check
-Run a 50-step job first to measure tokens per second. Then set the budget: at about 3 k tok/s on a T4, 100 M tokens takes about 9 hours; on an A100 it takes under 1 hour. Use Kaggle's 30 h/week GPU quota and resume from checkpoints, saving `save_total_limit=2`.
+Run a 50-step job first (`--benchmark`) to measure tokens per second on the M1 Max. Then set the budget: at 1.5 k tok/s, 30 M tokens takes about 5.5 hours. Runs resume from the newest checkpoint (`save_total_limit: 1`), so a sleep or restart costs at most `save_steps`. Keep the Mac awake during runs (`caffeinate -dims`).
 
 ---
 
@@ -215,7 +225,8 @@ urdu-qwen-bilingual/
 | 6 | Report writing, README and model cards, dry-run of the demo, final reproducibility check | Both |
 
 **Risks and mitigations**
-- **Compute limits.** Prefer LoRA with embedding training. Run the ablations at a reduced budget. Kaggle supports checkpoint resume.
+- **Compute limits.** One Mac Studio, no CUDA. Use the fast-plan budgets, run long jobs overnight with `caffeinate`, rely on checkpoint resume, and switch the ablations to LoRA if the benchmark is slow.
+- **MPS gaps.** An op without an MPS kernel stops training. Set `PYTORCH_ENABLE_MPS_FALLBACK=1` and smoke-test each stage on a tiny budget first.
 - **Urdu SFT data quality.** This is mostly machine-translated data. Filter hard, keep the Aya human-written portion and favour quality over size.
 - **Judge bias toward English or longer answers.** Hide model identity, randomize order, run pairwise comparisons in both orderings and spot-check by hand.
 - **English forgetting larger than expected.** Raise the replay to 30% for the final model and justify it with the RQ1 curve.
@@ -242,7 +253,7 @@ urdu-qwen-bilingual/
 | Gradio/Streamlit demo | §5 |
 
 ## 8. Decisions to confirm before week 1
-1. **GPU access** (Colab T4, Kaggle 2×T4, or a university A100). This decides full fine-tuning against LoRA and the token budget.
+1. ~~**GPU access.**~~ Decided: Mac Studio M1 Max (32 GB, MPS), full fine-tuning at fast-plan budgets (§0.1).
 2. **Judge model and API budget.** 60 prompts × 5 models × about 2 calls comes to roughly 600–1,000 calls.
 3. **Course deadline**, to pin the week numbers above to real dates.
 4. HF organization or username for the Hub repos and Space.
