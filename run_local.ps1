@@ -11,8 +11,8 @@ from its last checkpoint. Outputs go to <repo>\work unless -Root is given.
 Reduced "fast plan" budgets (state them in the report):
   main CPT    30M tokens, 75% Urdu                         (plan: 100M)
   RQ1         4 ratios (50/75/90/100% Urdu) x 5M tokens    (plan: 6 x 25M)
-  SFT         15,000 conversations, 1 epoch, both RQ2 runs identical (plan: ~55k, 2 epochs)
-  perplexity  200k tokens per dataset                      (plan: 400k)
+  SFT         15,000 conversations, 1 epoch, both RQ2 runs identical (plan: 40-60k, 2 epochs)
+  perplexity  200k tokens per dataset                      (full-plan default: 400k)
 8 GB VRAM settings: 1 sequence per device step (gradient accumulation keeps the global batch),
 8-bit AdamW (bitsandbytes), bf16, gradient checkpointing. If training still runs out of memory,
 add -Lora (LoRA instead of full fine-tuning; faster, adapts less).

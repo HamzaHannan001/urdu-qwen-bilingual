@@ -4,6 +4,11 @@
 **Base model:** `Qwen/Qwen2.5-0.5B`. **Baselines:** the same base model, untouched, and `Qwen/Qwen2.5-0.5B-Instruct`
 **Pipeline:** Assignment 1 corpus → CPT (Urdu plus 20–30% English replay) → SFT (ChatML, bilingual) → Evaluation and ablations → Report, HF Hub, demo
 
+> **Changes since this plan was written** (the code is authoritative where they differ):
+> - **Judge (§4.2):** `eval/judge.py` supports Gemini (`gemini-2.5-flash`, free tier), Groq, OpenAI and Anthropic backends. The notebook and `run_local.ps1` use whichever API key is set, so the judge may not be `claude-opus-5-5`. State the judge model in the report.
+> - **Translation prompts (§4.2):** FLORES+ is gated on Hugging Face. If access isn't granted, `build_eval_prompts` falls back to OPUS-100, which is Quran-heavy. Prefer FLORES+.
+> - **Fast plan:** `run_local.ps1` runs reduced budgets on an 8 GB laptop GPU: 30M-token main CPT, RQ1 at 50/75/90/100% Urdu × 5M tokens, SFT on 15k conversations for 1 epoch, and perplexity on 200k tokens. See the README. The Colab notebooks keep the budgets below.
+
 ---
 
 ## 0. What Assignment 1 already gives us (from `submission/`)
