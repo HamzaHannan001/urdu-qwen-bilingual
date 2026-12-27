@@ -1,6 +1,6 @@
 # Bilingual (Urdu–English) Qwen2.5-0.5B: CPT + SFT
 
-CS 417 semester project, LLM Group 01. The full plan is in `../PROJECT_PLAN.md`.
+CS 417 semester project, LLM Group 01. The full plan is in [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md) (the laptop fast plan below uses smaller token budgets than it does).
 
 ## Quick start: run everything on a Windows laptop GPU (fast plan)
 

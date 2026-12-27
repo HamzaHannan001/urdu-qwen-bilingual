@@ -1,0 +1,241 @@
+# Project Planner: Bilingual (Urdu–English) Compact LM
+
+**Course:** CS 417 Large Language Models (Dr. Naima Iltaf). **Group:** LLM Group 01 (Junaid Alam, Hamza bin Abdul Hannan)
+**Base model:** `Qwen/Qwen2.5-0.5B`. **Baselines:** the same base model, untouched, and `Qwen/Qwen2.5-0.5B-Instruct`
+**Pipeline:** Assignment 1 corpus → CPT (Urdu plus 20–30% English replay) → SFT (ChatML, bilingual) → Evaluation and ablations → Report, HF Hub, demo
+
+---
+
+## 0. What Assignment 1 already gives us (from `submission/`)
+
+| Asset (A1) | Where | Reuse in project |
+|---|---|---|
+| Cleaned Urdu corpus: 655.57 MB, 237,344 docs, 78.06 M words. Sources: Wikipedia, Wikisource, Urdu News 1M, CC-100 | Drive `train_data/train.txt`, `val.txt`, `test.txt` | **This is the CPT Urdu corpus.** It already has HTML stripped, mojibake repaired, NFC normalization, an Urdu letter-variant fold, a language filter, exact deduplication and repeated-line removal |
+| Document-level 98/1/1 split (seed 417), docs separated by `<\|endoftext\|>` | same | `val.txt` is the CPT validation set (loss curves). **`test.txt` is the held-out Urdu PPL set.** Never train on it |
+| `normalize.py` (NFC, ی/ک/ہ folding, ASCII digits, keeps ZWNJ) | `Code/normalize.py` | Use the same normalization on SFT Urdu data, eval prompts and **demo input**, so the model sees text in the form it was trained on |
+| `clean_corpus.py` (mojibake fix, Urdu-hint filter, contact/PII regex, boilerplate regex, dedup) | `Code/clean_corpus.py` | Reuse its filters on the SFT Urdu data and on the English replay data |
+| `corpus_io.text_chunks()` (streams docs split on EOT) | `Code/corpus_io.py` | Loader for building the HF `datasets` object from `train.txt` |
+| Custom 50k byte-level BPE tokenizer | `Tokenizer/tokenizer.json` | **Not used for training.** Qwen needs its own 151k-vocab tokenizer, because swapping it would discard the pretrained embeddings. Reuse it in the report: compare Qwen's Urdu tokens/word with ours (1.109) and o200k (1.581) to explain the sequence-length cost |
+| Data card and provenance evidence | `Data card/DATA_CARD.md` | Becomes the CPT dataset section of the final report, extended with the English replay and SFT data |
+
+**Gaps to close, based on the A1 limitations:**
+1. There is no near-duplicate removal yet. Add a MinHash-LSH pass (`datasketch`, 5-gram shingles, Jaccard ≥ 0.8). Mostly affects CC-100 and news.
+2. News and web prose dominate the corpus. Accept this and document it. SFT adds conversational and instructional variety.
+3. There is no English data. Add the replay buffer (§1.2).
+4. Housekeeping in the A1 folder: the README says `Report/report.docx`, but the folder holds `report.pdf`. Strip `__MACOSX/` and `.DS_Store` before reusing anything in the repo.
+
+---
+
+## 1. Stage 1: Data curation and preprocessing
+
+### 1.1 Urdu CPT corpus
+- **Input:** A1 `train.txt` (646 MB) and `val.txt`.
+- **Steps:**
+  1. Stream documents with `text_chunks()`. Re-run `normalize()` as an idempotent check.
+  2. Run MinHash near-duplicate removal and log how many documents and MB it removes.
+  3. Run a decontamination pass. Drop any CPT document that shares a 13-gram with the eval prompts (§4.2), the A1 `test.txt` or the XL-Sum and FLORES test splits.
+  4. **Measure Qwen tokenizer fertility** on `test.txt` (tokens per word). Every token budget below depends on it. Expect roughly 2.5–4 tokens per word against our 1.11, so the full corpus is about **200–300 M Qwen tokens**.
+- **Output:** `data/cpt/urdu/{train,val}.jsonl` with fields `{"text", "source", "doc_id"}`.
+
+### 1.2 English replay buffer (20–30%, required)
+- **Source:** `HuggingFaceFW/fineweb-edu` (`sample-10BT`, streamed) as the main source, optionally mixed with `wikimedia/wikipedia` `20231101.en`.
+- Take only as many tokens as the target ratio needs. With a 100 M-token CPT budget at a 75:25 mix, that is about 25 M English tokens, roughly 100 MB of text.
+- Apply light cleaning: length ≥ 200 chars, the contact/PII regex and exact deduplication.
+- **Held-out English PPL set:** 2,000 FineWeb-edu documents from a disjoint shard. Add the `wikitext-103` test split for comparability.
+
+### 1.3 Mixture builder (`build_mixture.py`)
+- **Inputs:** `--urdu-ratio {0.5,0.7,0.75,0.8,0.9,1.0}` and `--total-tokens N`.
+- The builder samples documents by Qwen token count to hit the ratio, shuffles with a fixed seed, then **packs** them into 1,024-token sequences. Documents are joined with `<|endoftext|>` (Qwen's EOS, ID 151643).
+- It writes `data/cpt/mix_u{ratio}/` (Arrow) and a `stats.json` holding token counts per language and source. The report's dataset tables come from this file.
+
+### 1.4 SFT dataset (bilingual instruction–response)
+Target about **40–60 k conversations, around 55% Urdu and 45% English**. First check that each dataset is still available on the Hub and confirm its licence.
+
+| Purpose | Urdu candidates | English candidates |
+|---|---|---|
+| General instructions | `CohereForAI/aya_dataset` (filter `language == "Urdu"`), `CohereForAI/aya_collection_language_split` (Urdu subset), `MBZUAI/Bactrian-X` (`ur`) | `yahma/alpaca-cleaned`, `databricks/databricks-dolly-15k`, `HuggingFaceH4/no_robots` |
+| Summarization | `csebuetnlp/xlsum` (urdu, **train split only**) | `xlsum` (english, train) |
+| Translation | Bactrian-X aligned en/ur prompts as En→Ur pairs, with an Urdu instruction (OPUS-100 rejected: >55% Quran text) | the same alignment as Ur→En pairs, with an English instruction |
+
+Processing steps:
+1. Map every record to `messages=[{"role":"system"},{"role":"user"},{"role":"assistant"}]`. Use a short bilingual system prompt.
+2. Run `normalize()` on all Urdu text.
+3. **Language-consistency filter:** keep a pair only if the response language matches the prompt language. Translation tasks are the exception. Use `fasttext lid.176` or the Arabic-script ratio from `clean_corpus.py`.
+4. Drop machine-translation junk: responses with an Arabic-script ratio under 0.65 in Urdu rows, repeated n-grams, or empty or truncated outputs.
+5. Deduplicate prompts. Decontaminate against the eval prompt set.
+6. Split 95/5 into train/val. Record the stats per source, language and task.
+
+---
+
+## 2. Stage 2: Continual pre-training (CPT)
+
+### 2.1 Training method
+- `transformers` `Trainer` (or `trl.SFTTrainer` with `dataset_text_field` and packing), causal LM objective, packed 1,024-token blocks.
+- **Choose by compute:**
+  - **24 GB or larger GPU (A10/A100/L4), or Kaggle 2×T4 with DeepSpeed ZeRO-2:** full fine-tuning. A 0.5B model takes about 8 GB of weights, grads and Adam state, plus activations, with gradient checkpointing on. This adapts the Urdu embeddings best.
+  - **Fallback when memory is short:** LoRA with `r=64, alpha=128, dropout=0.05` on all linear layers, with **embeddings frozen**. Qwen2.5-0.5B ties its input and output embeddings, and `modules_to_save` would untie them. Full fine-tuning fits a T4, so it is the default. QLoRA is unnecessary at 0.5B.
+- **Main run:** Urdu:English **75:25**, budget ≈ 100 M tokens (scale to the compute you have), 1 epoch.
+
+| Hyper-parameter | Full fine-tuning | LoRA |
+|---|---|---|
+| LR / schedule | 3e-5, cosine to 10% of peak, 2% warmup | 2e-4, cosine, 2% warmup |
+| Effective batch | 128 seq × 1,024 tok ≈ 131 k tok/step (per-device 4; accumulation derived from GPU count) | same |
+| Precision | bf16 (A100/L4); fp16 with loss scaling on T4 | same |
+| Weight decay / clip | 0.1 / 1.0 | 0.0 / 1.0 |
+| Eval / save | every 200 steps on A1 `val.txt` plus the English val slice | same |
+
+- **Monitoring:** log to Weights & Biases or TensorBoard. Track train loss, Urdu val loss and English val loss **as separate curves**. A rising English curve shows catastrophic forgetting directly.
+- **Output:** checkpoint `cpt-u75`, LoRA-merged if applicable, pushed to the Hub as `<org>/qwen2.5-0.5b-urdu-cpt`.
+
+### 2.2 Throughput sanity check
+Run a 50-step job first to measure tokens per second. Then set the budget: at about 3 k tok/s on a T4, 100 M tokens takes about 9 hours; on an A100 it takes under 1 hour. Use Kaggle's 30 h/week GPU quota and resume from checkpoints, saving `save_total_limit=2`.
+
+---
+
+## 3. Stage 3: Supervised fine-tuning (SFT)
+
+- `train/sft.py`, built on HF `Trainer` (implemented; trl was not used, to avoid trl/transformers version conflicts). The **ChatML** text is rendered exactly as Qwen's own template renders it; a test checks this.
+- **Loss on assistant tokens only.** Labels come from character offsets of the assistant spans and include the closing `<|im_end|>`. The saved model stops at `<|im_end|>`, which is both its generation EOS and its tokenizer EOS.
+- Hyper-parameters: max length 1,536 (Urdu ≈ 3.07 Qwen tokens per word), **2 epochs** (two full runs must fit T4 time; confirm with `--benchmark`), **LR 2e-5** for full fine-tuning or 1e-4 for LoRA (`r=32`), cosine schedule, 3% warmup, effective batch 64 conversations, length-grouped batches. NEFTune α=5 is an optional ablation.
+- **Two SFT runs, needed for RQ2. Identical data, hyper-parameters and seed:**
+  1. `sft-on-cpt`: CPT checkpoint followed by SFT. This is **the final model**.
+  2. `sft-on-base`: the original `Qwen2.5-0.5B` followed by SFT. This is the direct-SFT control.
+- Push both to the Hub, with adapters and merged versions.
+
+---
+
+## 4. Stage 4: Evaluation and ablations
+
+### 4.1 Perplexity (required)
+- Compute token-level PPL with a strided sliding window (1,024 context, stride 512) on:
+  - **Urdu:** the A1 `test.txt` (2,373 docs, never trained on).
+  - **English:** the held-out FineWeb-edu slice and the wikitext-103 test split. This English PPL is the forgetting measure for RQ1.
+- Models: Base, CPT (each mix), SFT-on-CPT, SFT-on-base and Instruct.
+- All models share the Qwen tokenizer, so token-level PPL is directly comparable. Also report **bits per byte**, which is also comparable to the A1 tokenizer analysis.
+
+### 4.2 LLM-as-a-Judge (required, 50+ prompts)
+- **Prompt set: 60 prompts**, hand-curated and frozen before any training, in `eval/prompts.jsonl`:
+
+| Task | Urdu prompts | English prompts |
+|---|---|---|
+| QA (factual and reasoning) | 10 | 10 |
+| Summarization (XL-Sum **test** articles, truncated) | 10 | 10 |
+| Translation | 10 (Ur→En) | 10 (En→Ur), taken from FLORES-200 devtest `urd_Arab` |
+
+- Generation settings, identical for all models: chat template applied (none for the raw base model, which gets a few-shot prompt instead), greedy decoding, `max_new_tokens=512`, `repetition_penalty=1.1`.
+- **Judge:** `claude-opus-5-5` for every run, with its reply constrained to a JSON schema. This model takes no temperature parameter; the fixed model, rubric and schema, plus a per-response cache, keep scores reproducible. Cost is printed per run: about 540 calls, a few tens of USD at most.
+  - Rubric, each criterion scored 1–10: **correctness/faithfulness**, **fluency** in the target language, **instruction following** and **language consistency** (a reply in Urdu to an Urdu prompt scores full marks; a code-switched or English reply is penalized).
+  - The judge returns JSON with scores and a one-line rationale.
+  - Bias controls: the model identity is hidden, the order is randomized, and the judge also does a pairwise comparison of the final model against Instruct with both orderings.
+- **Automatic side metrics:** the language-match rate (script ratio or LID on responses), chrF++ for translation (`sacrebleu`) and ROUGE-L for summarization.
+- Report the mean ± 95% bootstrap CI per task and language. Manually spot-check about 15 judge decisions to validate the judge.
+
+### 4.3 Required experiment, RQ1: Urdu proportion against English retention
+- **Controlled variable:** the Urdu share in CPT, at **50 / 70 / 80 / 90 / 100%**. 75% is the main run.
+- **Fixed:** total tokens (reduced ablation budget, e.g. 20–30 M tokens each), hyper-parameters, seed, method (LoRA for every ablation, to keep cost down).
+- **Measures:** Urdu PPL (A1 test), English PPL (FineWeb/wikitext), and optionally 0-shot English `lm-eval-harness` (ARC-Easy, HellaSwag subsets) and Urdu Belebele (`urd_Arab`).
+- **Deliverables:** a two-axis plot of Urdu PPL against English PPL across the ratios, a table and a stated conclusion that justifies the 75:25 choice. If a ratio in the 20–30% English window dominates, pick that one.
+
+### 4.4 Required experiment, RQ2: CPT then SFT, against direct SFT
+- Compare `sft-on-cpt` with `sft-on-base`. The SFT data, hyper-parameters and seed are identical, so CPT is the only difference.
+- **Measures:** judge scores per task and language, the pairwise win rate, the language-match rate, chrF++/ROUGE and Urdu PPL.
+- Include Qwen2.5-0.5B-Instruct as the external reference point.
+- Add a significance check: a paired bootstrap, or a Wilcoxon test over the 60 prompt-level scores.
+
+### 4.5 Failure-case analysis (required for the report)
+Collect 8–12 annotated examples:
+- hallucinated facts
+- code-switching, i.e. an English reply to an Urdu prompt or Roman Urdu output
+- English forgetting, i.e. worse English answers after CPT than the base model gives
+- repetition loops
+- translation omissions
+- formatting and script errors (ی/ي mixing, digits)
+
+---
+
+## 5. Deliverables and repository layout
+
+```
+urdu-qwen-bilingual/
+├── README.md               # setup, exact commands, HF links, results table
+├── requirements.txt        # transformers, datasets, peft, trl, accelerate, datasketch, sacrebleu, gradio, wandb
+├── configs/                # cpt_full.yaml, cpt_lora.yaml, sft.yaml, ablation_*.yaml
+├── data_prep/
+│   ├── normalize.py, corpus_io.py, clean_filters.py   # reused from A1
+│   ├── near_dedup.py, decontaminate.py
+│   ├── fetch_english_replay.py, build_mixture.py
+│   └── build_sft.py
+├── train/
+│   ├── cpt.py              # full or LoRA, chosen in config
+│   └── sft.py
+├── eval/
+│   ├── prompts.jsonl       # 60 frozen prompts
+│   ├── perplexity.py, generate.py, judge.py, auto_metrics.py
+│   └── aggregate.py        # tables and plots for the report
+├── demo/app.py             # Gradio bilingual chat (also deployable as an HF Space)
+├── report/                 # LaTeX/Docx source and figures
+└── results/                # JSON metrics, loss-curve PNGs, judge outputs
+```
+
+| # | Deliverable | Definition of done |
+|---|---|---|
+| 1 | Code repository | One command per stage; seeds fixed; `README` reproduces every table |
+| 2 | Model weights on HF Hub | `qwen2.5-0.5b-urdu-cpt`, `...-urdu-chat` (final), `...-sft-direct` (RQ2 control), each with a model card (data, hyper-parameters, eval, limitations) |
+| 3 | Technical report, 4–6 pages | Dataset statistics, hyper-parameters, loss curves, PPL table, judge results, RQ1/RQ2 answers with evidence, failure cases |
+| 4 | Live demo | Gradio `ChatInterface`, streaming, `normalize()` on Urdu input, RTL rendering (`dir="auto"`), example prompts in both languages |
+
+**Report outline (about 5 pages):**
+1. Introduction
+2. Data (A1 corpus summary, English replay, SFT mix, stats tables)
+3. Method (CPT, SFT, hyper-parameter table)
+4. Results (loss curves, PPL table, judge table)
+5. Ablations (RQ1 plot, RQ2 table and significance)
+6. Failure analysis
+7. Limitations and ethics
+8. Conclusion
+
+---
+
+## 6. Timeline (relative weeks; align with the course deadline)
+
+| Week | Work | Owner |
+|---|---|---|
+| 1 | Repo skeleton; port A1 cleaning code; Qwen fertility measurement; near-dedup and decontamination; English replay fetch; mixture builder; **freeze the 60 eval prompts** | Junaid: data · Hamza: eval prompts, PPL script |
+| 2 | Throughput test; launch main CPT (75:25); baseline PPL and judge runs for Base and Instruct | Hamza: CPT · Junaid: SFT data build |
+| 3 | RQ1 ablation runs (4 extra mixes, LoRA, reduced budget); finish the SFT dataset | Both (split the GPU queues) |
+| 4 | SFT on CPT and SFT on base (RQ2); push to the Hub | Hamza: training · Junaid: judge pipeline |
+| 5 | Full evaluation, aggregation, plots, failure-case mining; Gradio demo and HF Space | Junaid: eval · Hamza: demo |
+| 6 | Report writing, README and model cards, dry-run of the demo, final reproducibility check | Both |
+
+**Risks and mitigations**
+- **Compute limits.** Prefer LoRA with embedding training. Run the ablations at a reduced budget. Kaggle supports checkpoint resume.
+- **Urdu SFT data quality.** This is mostly machine-translated data. Filter hard, keep the Aya human-written portion and favour quality over size.
+- **Judge bias toward English or longer answers.** Hide model identity, randomize order, run pairwise comparisons in both orderings and spot-check by hand.
+- **English forgetting larger than expected.** Raise the replay to 30% for the final model and justify it with the RQ1 curve.
+
+---
+
+## 7. Requirement traceability (PDF to plan)
+
+| PDF requirement | Plan section |
+|---|---|
+| Clean, deduplicate and normalize the A1 Urdu corpus (HTML, noise, malformed Unicode) | §0 (already done in A1) and §1.1 (near-dedup, decontamination) |
+| 20–30% English replay (FineWeb/Wikipedia) | §1.2, §1.3 |
+| Bilingual SFT set (open Urdu plus English instructions) | §1.4 |
+| CPT of Qwen2.5-0.5B, next-token objective, LoRA/QLoRA or full fine-tuning, train/val loss curves | §2 |
+| SFT with ChatML, turn-taking, language consistency | §3 |
+| Benchmark against Base and Instruct | §4.1, §4.2 |
+| PPL on held-out Urdu before and after CPT | §4.1 (A1 `test.txt`) |
+| LLM-as-a-Judge, 50+ bilingual prompts (QA, summarization, translation) | §4.2 (60 prompts) |
+| RQ1: Urdu proportion against English performance | §4.3 |
+| RQ2: CPT then SFT, against direct SFT | §4.4 |
+| Code repo (transformers/peft/trl) | §5 |
+| HF Hub weights | §5 |
+| 4–6 page report with failure-case analysis | §4.5, §5 |
+| Gradio/Streamlit demo | §5 |
+
+## 8. Decisions to confirm before week 1
+1. **GPU access** (Colab T4, Kaggle 2×T4, or a university A100). This decides full fine-tuning against LoRA and the token budget.
+2. **Judge model and API budget.** 60 prompts × 5 models × about 2 calls comes to roughly 600–1,000 calls.
+3. **Course deadline**, to pin the week numbers above to real dates.
+4. HF organization or username for the Hub repos and Space.
