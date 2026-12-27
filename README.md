@@ -60,7 +60,7 @@ Stage 4 defaults to **OpenAI GPT-6.2 Sol**, medium reasoning effort, using the [
 
 ### Experiment budgets
 
-Include these budgets in the report.
+The default is `--budget standard`. Record the selected budget and actual packed token counts in the report.
 
 | | Budget |
 |---|---|
@@ -69,13 +69,24 @@ Include these budgets in the report.
 | SFT (both RQ2 runs identical) | 15,000 conversations, 1 epoch |
 | Perplexity | 200k tokens per dataset |
 
+For a shorter experiment, `--budget balanced` uses 15M main tokens and 2.5M per RQ1 ratio. Use a separate root and keep both flags for later stages, including calibration and publication. With the A1 files already in `work/train_data`, start a fresh experiment with
+
+```bash
+python3.12 run.py stage1 --a1 work/train_data --root work/balanced --budget balanced
+python3.12 run.py stage2 --root work/balanced --budget balanced --engine torch
+```
+
+The budget selects mixtures and the main checkpoint (`cpt-u75-15M`). It leaves hardware settings, SFT and evaluation budgets unchanged. Stage 1 records the budget in `data_inputs.json`. Older manifests without a budget use `standard`. Training, evaluation and Hub uploads check the selected budget against that manifest.
+
+The [tracker](docs/TRACKER.md) lists the Mac run's batch and checkpoint overrides. To reproduce those settings after calibration, activate the virtual environment and set `export HW_PROFILE="$PWD/work/balanced/hw_profile.json"`. Preview the commands with `python3.12 run.py stage2 --root work/balanced --budget balanced --dry-run`. Append the recorded overrides to the `--set` list of each `train.cpt` command before running it. Preserve the same overrides when resuming.
+
 ## Hugging Face Hub (model weights deliverable)
 
 Three models are published, each with a generated model card (data, hyper-parameters, evaluation, limitations). The weights are merged checkpoints in bf16 (about 1 GB each); LoRA runs are merged before saving.
 
 | Repo | Model | Ready after |
 |---|---|---|
-| `<user>/qwen2.5-0.5b-urdu-cpt` | continual pre-training checkpoint (75% Urdu, 30M tokens) | Stage 2 |
+| `<user>/qwen2.5-0.5b-urdu-cpt` | continual pre-training checkpoint (75% Urdu, 30M standard or 15M balanced) | Stage 2 |
 | `<user>/qwen2.5-0.5b-urdu-chat` | final chat model: SFT on the CPT model | Stage 3 |
 | `<user>/qwen2.5-0.5b-urdu-sft-direct` | RQ2 control: SFT on the base model | Stage 3 |
 
@@ -105,7 +116,7 @@ Repos are created automatically and stay private until `--public`. Review each c
 
 | Step | Script | Output |
 |---|---|---|
-| 1. Frozen eval set (60 prompts) | `data_prep/build_eval_prompts.py` | `eval/prompts.jsonl` (commit it) |
+| 1. Frozen eval set (60 prompts) | `data_prep/build_eval_prompts.py` | `eval/prompts.jsonl` (keep local pending redistribution review) |
 | 2. Qwen tokenizer fertility and budgets | `data_prep/measure_fertility.py` | `data/reports/fertility.json` |
 | 3. Urdu CPT corpus from A1 | `data_prep/prepare_urdu.py` | `data/urdu/{train,val,test}.jsonl.gz`, `prepare_stats.json` |
 | 4. English replay and held-out set | `data_prep/fetch_english.py` | `data/english/{train,val,heldout}.jsonl.gz`, `fetch_stats.json` |
@@ -117,6 +128,8 @@ Repos are created automatically and stay private until `--public`. Review each c
 ### Commands
 
 `python3.12 run.py stage1 --a1 <dir>` validates inputs and requires passing data checks before later stages can run. For separate experiments, the underlying modules can also run directly inside `.venv`.
+
+If you prepared SFT data before the conversation fixes, rerun Stage 1 in a fresh `--root`. The runner reuses existing `sft_stats.json` outputs. The updated builder distinguishes No Robots conversations that share a prompt ID and rejects malformed turn sequences before deduplication.
 
 ```bash
 python -m data_prep.build_eval_prompts                       # --translation-source opus if no FLORES access
@@ -164,7 +177,7 @@ python -m train.plot_curves work/runs/abl-u* --out work/figures/rq1.png --rq1-ta
 Design notes:
 - **Full fine-tuning is the default.** Weights, gradients and Adam state of the 0.5B model take about 8 GB; with gradient checkpointing it fits the M1 Max's 32 GB comfortably. The 151k-vocab logits, not the weights, set the batch-size limit, which calibration finds automatically.
 - **LoRA (`--lora`) trains no embeddings.** Qwen2.5-0.5B ties its input and output embeddings. Training only the input copy through `modules_to_save` would silently untie them and break saving and merging. Full fine-tuning updates the shared matrix correctly.
-- **Fixed global batch.** It is set as `tokens_per_step` (131k; 64k for the 5M-token ablations); gradient accumulation is derived from the per-device batch and device count, so every machine runs the same optimisation.
+- **Fixed global batch.** Both budgets target 131,072 tokens per main update and 65,536 per RQ1 update. Gradient accumulation depends on the per-device batch and device count.
 - **No masking of `<|endoftext|>`.** Qwen's pad token *is* its EOS token, so the stock LM collator would mask every document separator. `train.cpt.collate` copies the labels unchanged; the blocks are fully packed, so there is no padding.
 - **Separate validation losses.** Urdu loss (A1 `val`) and English loss (held-out FineWeb-Edu) are logged separately, plus a step-0 evaluation, so each run records Urdu fluency before and after CPT and any English forgetting.
 - **Restartable runs.** Runs resume from the newest checkpoint, and step-0 metrics are saved immediately, so an interruption costs at most `save_steps`. Only the newest checkpoint is kept, and it is deleted once `final/` is saved (bf16).

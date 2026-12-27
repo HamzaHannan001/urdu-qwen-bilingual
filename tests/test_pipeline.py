@@ -63,6 +63,36 @@ def test_dry_run_creates_nothing(pipeline, tmp_path, monkeypatch):
     assert not list(tmp_path.iterdir())
 
 
+def test_balanced_budget_follows_data_through_sft(pipeline, capsys):
+    pipeline.a.budget = "balanced"
+    pipeline.a.dry_run = True
+    balanced = run.Pipeline(pipeline.a)
+    balanced.stage1()
+    balanced.stage2()
+    balanced.stage3()
+    preview = capsys.readouterr().out
+    assert preview.count("--total-tokens 15000000") == 1
+    assert preview.count("--total-tokens 2500000") == 4
+    for ratio in (50, 75, 90, 100):
+        assert f"train_dir=mixtures/u{ratio}_2.5M" in preview
+    assert "train_dir=mixtures/u75_15M" in preview
+    assert str(Path(pipeline.runs, "cpt-u75-15M", "final")) in preview
+    assert "cpt-u75-30M" not in preview
+
+
+@pytest.mark.parametrize("command", ["stage2", "publish"])
+def test_standard_budget_rejects_balanced_root(pipeline, command):
+    root = Path(pipeline.root)
+    root.mkdir()
+    (root / "stage1.ok").touch()
+    (root / "data_inputs.json").write_text('{"budget":"balanced"}')
+    pipeline.a.hf_user = "test"
+    pipeline.run = Mock()
+    with pytest.raises(SystemExit, match="--budget"):
+        getattr(pipeline, command)()
+    pipeline.run.assert_not_called()
+
+
 def test_missing_profile_still_falls_back_to_torch(pipeline):
     pipeline.a.engine = "mlx"
     pipeline.run = Mock(side_effect=[False, True])
@@ -211,18 +241,21 @@ def test_hub_visibility(tmp_path, monkeypatch, public, was_private):
         assert api.update_repo_settings.called == public
 
 
+@pytest.mark.parametrize("budget,main,comparison", [("standard", "30M", "5M"), ("balanced", "15M", "2.5M")])
 @pytest.mark.parametrize("question", ["RQ1", "RQ2"])
-def test_comparisons_only_allow_intended_change(pipeline, question):
+def test_comparisons_only_allow_intended_change(pipeline, question, budget, main, comparison):
+    pipeline.a.budget = budget
+    pipeline = run.Pipeline(pipeline.a)
     names = ["abl-u50", "abl-u75"] if question == "RQ1" else ["sft-on-cpt", "sft-on-base"]
     for name in names:
         path = Path(pipeline.runs, name, "run_inputs.json")
         path.parent.mkdir(parents=True)
         recipe = {"run_name": name, "method": "full", "data": {"train": "same", "val": "same"}}
         if question == "RQ1":
-            recipe["train_dir"] = f"mixtures/{name.removeprefix('abl-')}_5M"
+            recipe["train_dir"] = f"mixtures/{name.removeprefix('abl-')}_{comparison}"
             recipe["data"]["train"] = name
         else:
-            cpt = Path(pipeline.runs, run.MAIN_RUN, "final")
+            cpt = Path(pipeline.runs, f"cpt-u75-{main}", "final")
             if name == "sft-on-cpt":
                 cpt.mkdir(parents=True)
                 (cpt / "model.safetensors").write_bytes(b"weights")

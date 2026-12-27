@@ -17,9 +17,9 @@ the standard library, so it runs before the venv exists; every step runs inside 
 Re-run the same command after any interruption: finished steps are skipped and training resumes
 from its last checkpoint. Outputs go to <repo>/work unless --root is given.
 
-Budgets (the project's adopted plan; see docs/PROJECT_PLAN.md):
-  main CPT     30M tokens, 75% Urdu
-  RQ1          4 Urdu ratios (50/75/90/100%) x 5M tokens
+Budgets (use --budget balanced with a separate --root for the shorter experiment):
+  main CPT     30M tokens (balanced: 15M), 75% Urdu
+  RQ1          4 Urdu ratios (50/75/90/100%) x 5M tokens (balanced: 2.5M each)
   SFT          15,000 conversations, 1 epoch; both RQ2 runs identical
   perplexity   200k tokens per dataset
 """
@@ -32,6 +32,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 from artifacts import file_digest, model_files
 from data_prep.download_a1 import download_corpus
@@ -43,8 +44,26 @@ REPO = os.path.dirname(os.path.abspath(__file__))
 IS_WIN = os.name == "nt"
 IS_MAC = sys.platform == "darwin"
 
-MAIN_TOKENS, MAIN_MIX, MAIN_RUN = "30e6", "u75_30M", "cpt-u75-30M"
-ABL_TOKENS, ABL_RATIOS = "5e6", (50, 75, 90, 100)
+ABL_RATIOS = (50, 75, 90, 100)
+
+
+class CptBudget(NamedTuple):
+    main: int
+    comparison: int
+
+    @property
+    def main_mix(self) -> str:
+        return f"u75_{self.main / 1e6:g}M"
+
+    @property
+    def main_run(self) -> str:
+        return f"cpt-u75-{self.main / 1e6:g}M"
+
+    def mixture(self, ratio: int) -> str:
+        return f"u{ratio}_{self.comparison / 1e6:g}M"
+
+
+BUDGETS = {"standard": CptBudget(30_000_000, 5_000_000), "balanced": CptBudget(15_000_000, 2_500_000)}
 ENGLISH_TOKENS = "12e6"            # covers the largest English share (7.5M in the main mixture)
 PPL_TOKENS = "200000"
 
@@ -52,6 +71,8 @@ PPL_TOKENS = "200000"
 class Pipeline:
     def __init__(self, a):
         self.a = a
+        self.budget_name = getattr(a, "budget", "standard")
+        self.budget = BUDGETS[self.budget_name]
         self.root = os.path.abspath(os.path.expanduser(a.root))
         self.data = os.path.join(self.root, "data")
         self.runs = os.path.join(self.root, "runs")
@@ -167,6 +188,8 @@ class Pipeline:
         inputs += [prompts, Path(__file__).parent / "configs/sft_sources.yaml"]
         manifest = Path(self.root, "data_inputs.json")
         current = {"schema": "1"}
+        if self.budget_name != "standard":
+            current["budget"] = self.budget_name
         for path in inputs:
             current[path.name] = file_digest(path)
         if manifest.exists():
@@ -180,7 +203,13 @@ class Pipeline:
         # A failed repeat of Stage 1 must invalidate any previous successful check.
         Path(self.root, "stage1.ok").unlink(missing_ok=True)
 
+    def check_budget(self) -> None:
+        manifest = Path(self.root, "data_inputs.json")
+        if manifest.is_file() and json.loads(manifest.read_text()).get("budget", "standard") != self.budget_name:
+            raise SystemExit("CPT budget differs from Stage 1. Check --budget and --root.")
+
     def require_data(self) -> None:
+        self.check_budget()
         if self.a.dry_run:
             return
         self.need(self.p(self.root, "stage1.ok"), "run stage1 and pass all data checks first")
@@ -222,13 +251,13 @@ class Pipeline:
         self.step("5/7 validation sets and CPT mixtures")
         if not self.done(self.p(d, "mixtures", "val_en", "dataset_info.json"), "validation sets"):
             self.run("-m", "data_prep.build_mixture", "--data-root", d, "--build-val")
-        if not self.done(self.p(d, "mixtures", MAIN_MIX, "mixture_stats.json"), f"mixture {MAIN_MIX}"):
-            self.run("-m", "data_prep.build_mixture", "--data-root", d, "--urdu-ratio", "0.75", "--total-tokens", MAIN_TOKENS)
+        if not self.done(self.p(d, "mixtures", self.budget.main_mix, "mixture_stats.json"), f"mixture {self.budget.main_mix}"):
+            self.run("-m", "data_prep.build_mixture", "--data-root", d, "--urdu-ratio", "0.75", "--total-tokens", str(self.budget.main))
         for r in ABL_RATIOS:
-            name = f"u{r}_5M"
+            name = self.budget.mixture(r)
             if not self.done(self.p(d, "mixtures", name, "mixture_stats.json"), f"mixture {name}"):
                 self.run("-m", "data_prep.build_mixture", "--data-root", d, "--urdu-ratio", str(r / 100),
-                         "--total-tokens", ABL_TOKENS)
+                         "--total-tokens", str(self.budget.comparison))
         self.step("6/7 bilingual SFT data (downloads ~2 GB)")
         if not self.done(self.p(d, "sft", "sft_stats.json"), "SFT data"):
             self.run("-m", "data_prep.build_sft", "--out", self.p(d, "sft"), "--a1-test", self.p(a1, "test.txt"))
@@ -242,14 +271,14 @@ class Pipeline:
 
     # ---- calibration -----------------------------------------------------------------------------
     def calibrate(self, force=True):
-        self.need(self.p(self.data, "mixtures", MAIN_MIX, "mixture_stats.json"), "run stage1 first")
+        self.need(self.p(self.data, "mixtures", self.budget.main_mix, "mixture_stats.json"), "run stage1 first")
         if not force and self.done(self.profile, "hardware calibration"):
             return
         self.step("calibration: fastest batch size and engine on this machine (~10-20 min)")
         stages = ["cpt"] + (["sft"] if os.path.exists(self.p(self.data, "sft", "train.jsonl")) else [])
         engines = ["torch"] if self.a.engine == "torch" or self.a.lora else ["torch", "mlx"]
         self.run("-m", "train.calibrate", "--data-root", self.data, "--out", self.profile, "--stages", *stages, "--engines", *engines,
-                 "--set", f"train_dir=mixtures/{MAIN_MIX}")
+                 "--set", f"train_dir=mixtures/{self.budget.main_mix}")
 
     def engine(self) -> str:
         if self.a.lora:
@@ -288,17 +317,17 @@ class Pipeline:
     # ---- stage 2: CPT ----------------------------------------------------------------------------
     def stage2(self):
         self.require_data()
-        self.need(self.p(self.data, "mixtures", MAIN_MIX, "mixture_stats.json"), "run stage1 first")
+        self.need(self.p(self.data, "mixtures", self.budget.main_mix, "mixture_stats.json"), "run stage1 first")
         if not self.a.no_calibrate:
             self.calibrate(force=False)
         self.a.engine = self.engine()
         print(f"CPT engine: {self.a.engine}")
-        self.step("main CPT run: 75% Urdu, 30M tokens")
-        self.cpt("configs/cpt_main.yaml", MAIN_RUN, [f"train_dir=mixtures/{MAIN_MIX}"])
-        self.run("-m", "train.plot_curves", self.p(self.runs, MAIN_RUN), "--out", self.p(self.figs, "cpt_main.png"))
+        self.step(f"main CPT run: 75% Urdu, {self.budget.main / 1e6:g}M tokens")
+        self.cpt("configs/cpt_main.yaml", self.budget.main_run, [f"train_dir=mixtures/{self.budget.main_mix}"])
+        self.run("-m", "train.plot_curves", self.p(self.runs, self.budget.main_run), "--out", self.p(self.figs, "cpt_main.png"))
         for r in ABL_RATIOS:
-            self.step(f"RQ1 ablation: {r}% Urdu, 5M tokens")
-            self.cpt("configs/cpt_ablation.yaml", f"abl-u{r}", [f"train_dir=mixtures/u{r}_5M"])
+            self.step(f"RQ1 ablation: {r}% Urdu, {self.budget.comparison / 1e6:g}M tokens")
+            self.cpt("configs/cpt_ablation.yaml", f"abl-u{r}", [f"train_dir=mixtures/{self.budget.mixture(r)}"])
         self.run("-m", "train.plot_curves", *[self.p(self.runs, f"abl-u{r}") for r in ABL_RATIOS],
                  "--out", self.p(self.figs, "rq1_curves.png"), "--rq1-table", self.p(self.figs, "rq1_table.md"))
 
@@ -306,7 +335,7 @@ class Pipeline:
     def stage3(self):
         self.require_data()
         self.need(self.p(self.data, "sft", "train.jsonl"), "run stage1 first")
-        cpt_final = self.p(self.runs, MAIN_RUN, "final")
+        cpt_final = self.p(self.runs, self.budget.main_run, "final")
         self.need(self.p(cpt_final, "config.json"), "run stage2 first (main CPT run)")
         lora = ["method=lora", "learning_rate=1.0e-4"] if self.a.lora else []   # same for both RQ2 runs
         common = ["--data-root", self.data, "--runs-root", self.runs]
@@ -321,6 +350,7 @@ class Pipeline:
     # ---- stage 4: evaluation ---------------------------------------------------------------------
     def check_comparison(self, question: str, names: list[str]) -> None:
         """Only the mixture (RQ1) or starting checkpoint (RQ2) should vary."""
+        mixtures = {f"abl-u{r}": f"mixtures/{self.budget.mixture(r)}" for r in ABL_RATIOS}
         recipes = []
         for name in names:
             path = Path(self.runs, name, "run_inputs.json")
@@ -330,12 +360,12 @@ class Pipeline:
                 raise SystemExit(f"Missing or inconsistent run identity in {path}")
             del recipe["run_name"]
             if question == "RQ1":
-                if recipe.get("train_dir") != f"mixtures/{name.removeprefix('abl-')}_5M":
+                if name not in mixtures or recipe.get("train_dir") != mixtures[name]:
                     raise SystemExit(f"Unexpected RQ1 mixture for {name}")
                 del recipe["train_dir"], recipe["data"]["train"]
             else:
                 if name == "sft-on-cpt":
-                    cpt = Path(self.runs, MAIN_RUN, "final")
+                    cpt = Path(self.runs, self.budget.main_run, "final")
                     if not recipe.get("model_files") or recipe["model_files"] != model_files(cpt):
                         raise SystemExit(f"RQ2 checkpoint differs from the CPT export at {cpt}.")
                 elif recipe.get("model_name_or_path") != "Qwen/Qwen2.5-0.5B" or recipe.get("model_files"):
@@ -353,10 +383,10 @@ class Pipeline:
         self.require_data()
         R, runs = self.results, self.runs
         self.need(self.p(REPO, "eval", "prompts.jsonl"), "run stage1 first")
-        for m in (MAIN_RUN, "sft-on-cpt", "sft-on-base"):
+        for m in (self.budget.main_run, "sft-on-cpt", "sft-on-base"):
             self.need(self.p(runs, m, "final", "config.json"), "run stages 2 and 3 first")
         models = {"base": "Qwen/Qwen2.5-0.5B", "instruct": "Qwen/Qwen2.5-0.5B-Instruct",
-                  "cpt": self.p(runs, MAIN_RUN, "final"), "sft-on-cpt": self.p(runs, "sft-on-cpt", "final"),
+                  "cpt": self.p(runs, self.budget.main_run, "final"), "sft-on-cpt": self.p(runs, "sft-on-cpt", "final"),
                   "sft-on-base": self.p(runs, "sft-on-base", "final")}
         rq1 = [f"abl-u{r}" for r in ABL_RATIOS]
         for name in rq1:
@@ -423,9 +453,10 @@ class Pipeline:
 
     def publish(self):
         """Upload the three deliverable models with generated model cards (private unless --public)."""
+        self.check_budget()
         if not self.a.hf_user:
             sys.exit("Pass --hf-user <your Hugging Face username or organization>.")
-        models = [(MAIN_RUN, "qwen2.5-0.5b-urdu-cpt", "cpt"), ("sft-on-cpt", "qwen2.5-0.5b-urdu-chat", "sft"),
+        models = [(self.budget.main_run, "qwen2.5-0.5b-urdu-cpt", "cpt"), ("sft-on-cpt", "qwen2.5-0.5b-urdu-chat", "sft"),
                   ("sft-on-base", "qwen2.5-0.5b-urdu-sft-direct", "sft")]
         results = ["--results", self.results] if os.path.exists(self.p(self.results, "report_tables.md")) else []
         if not results:
@@ -449,6 +480,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["setup", "download-a1-corpus", "hf-login", "check", "all", "stage1",
                                         "calibrate", "stage2", "stage3", "stage4", "demo", "publish"])
+    ap.add_argument("--budget", choices=BUDGETS, default="standard", help="CPT budgets for the selected output root")
     ap.add_argument("--a1", help="Assignment 1 download and input directory (default: <root>/train_data)")
     ap.add_argument("--translation-source", choices=["flores", "opus"], default="flores")
     ap.add_argument("--root", default=os.path.join(REPO, "work"), help="output folder (default: <repo>/work)")

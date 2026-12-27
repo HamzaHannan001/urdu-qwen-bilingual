@@ -102,10 +102,20 @@ def test_mixtures(work):
     m = os.path.join(work, "data/mixtures")
     names = [d for d in os.listdir(m) if os.path.exists(os.path.join(m, d, "mixture_stats.json"))]
     smoke = _stats(work, "urdu/prepare_stats.json")["smoke"]
-    required = {"u75_1M", "u50_0.5M"} if smoke else {"u75_30M", "u50_5M", "u75_5M", "u90_5M", "u100_5M"}
+    if smoke:
+        required = {"u75_1M", "u50_0.5M"}
+    else:
+        from run import ABL_RATIOS, BUDGETS
+        inputs = json.loads(Path(work, "data_inputs.json").read_text())
+        budget = BUDGETS[inputs.get("budget", "standard")]
+        expected = {budget.main_mix: (budget.main, 0.75)}
+        expected.update({budget.mixture(r): (budget.comparison, r / 100) for r in ABL_RATIOS})
+        required = set(expected)
     assert required.issubset(names), required.difference(names)
     for name in names:
         st = json.load(open(os.path.join(m, name, "mixture_stats.json")))
+        if not smoke and name in required:
+            assert (st["requested_total_tokens"], st["requested_urdu_ratio"]) == expected[name]
         assert abs(st["realized_urdu_ratio"] - st["requested_urdu_ratio"]) < 0.05, st
         ds = load_from_disk(os.path.join(m, name))
         assert len(ds) == st["blocks"] == st["requested_total_tokens"] // 1024 > 0

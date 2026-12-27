@@ -69,6 +69,9 @@ class Throughput(TrainerCallback):
         self._e0 = None
 
     def on_train_begin(self, args, state, control, **kw):
+        # Baseline validation happened before the training clock started.
+        self.eval_time = 0.0
+        self._e0 = None
         self.t0, self.step0 = time.time(), state.global_step
 
     def on_prediction_step(self, args, state, control, **kw):
