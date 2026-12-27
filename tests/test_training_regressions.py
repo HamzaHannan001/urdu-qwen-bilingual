@@ -1,10 +1,29 @@
 """Offline training checks. No model downloads or accelerators required."""
 import json
+from types import SimpleNamespace
 
 import pytest
 
 from train.cpt_mlx import batch_slices, checkpoint_due
 from train.run_state import prepare_run
+
+
+def test_throughput_excludes_only_evaluations_during_training(monkeypatch):
+    from train import cpt
+
+    clock = iter([0, 5, 5, 9, 11, 17])
+    monkeypatch.setattr(cpt, "time", SimpleNamespace(time=lambda: next(clock)))
+    timer = cpt.Throughput(1000)
+    state = SimpleNamespace(global_step=0, max_steps=2, log_history=[])
+    timer.on_prediction_step(None, state, None)
+    timer.on_evaluate(None, state, None)
+    timer.on_train_begin(None, state, None)
+    timer.on_prediction_step(None, state, None)
+    timer.on_evaluate(None, state, None)
+    state.global_step = 1
+    logs = {"loss": 2.5}
+    timer.on_log(None, state, None, logs)
+    assert logs["train_tokens_per_sec"] == 100  # 12 elapsed seconds, 2 in validation
 
 
 def test_mlx_checkpoint_at_retained_final_step():

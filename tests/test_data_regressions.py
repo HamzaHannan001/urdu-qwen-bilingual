@@ -1,4 +1,6 @@
 """Offline checks for the research data boundaries."""
+import random
+
 import pytest
 
 from data_prep.common import matches_lang, matches_sft_answer, write_jsonl
@@ -69,6 +71,34 @@ def test_stricter_urdu_threshold_is_specific_to_sft_answers():
     assert not matches_sft_answer(mixed, "ur")
     assert matches_sft_answer("ا" * 13 + "a" * 7, "ur")
     assert matches_sft_answer("English", "en")
+
+
+def test_no_robots_reused_prompt_id_keeps_distinct_conversations(monkeypatch):
+    from data_prep import build_sft
+
+    rows = [
+        {"prompt_id": "shared", "category": "QA", "messages": [
+            {"role": "user", "content": question}, {"role": "assistant", "content": "Yes."}
+        ]}
+        for question in ("Is the sky blue?", "Can birds fly?")
+    ]
+    monkeypatch.setattr(build_sft, "load_dataset", lambda *args, **kwargs: rows)
+    full = list(build_sft.load_no_robots(-1, random.Random(0)))
+    sample = list(build_sft.load_no_robots(1, random.Random(0)))
+    assert len({row["id"] for row in full}) == 2
+    assert sample == [full[1]]
+
+
+def test_sft_rejects_extra_assistant_turn_before_deduplication():
+    from data_prep.build_sft import check, ex
+
+    row = ex("What is a cat?", "A small mammal.", "en", "qa", "no_robots", "example")
+    row["messages"].append({"role": "assistant", "content": "A pet."})
+    seen = set()
+    assert check(row, NgramIndex(), seen) == "roles"
+    assert not seen
+    row["messages"].insert(2, {"role": "user", "content": "What else?"})
+    assert check(row, NgramIndex(), seen) is None
 
 
 def test_fineweb_identity_preserves_disjoint_sets():

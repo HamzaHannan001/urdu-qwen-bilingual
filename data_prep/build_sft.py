@@ -7,6 +7,7 @@ the instruction language is the answer language (translation prompts are
 instructed in the target language).
 
 Filters (reasons are counted per source in sft_stats.json):
+  roles       missing or out-of-order user and assistant turns
   broken      replacement characters / lone surrogates (common in MT'd Aya rows)
   contact     emails / phone numbers / CNIC (A1 regex)
   empty       empty or one-character answers
@@ -203,9 +204,8 @@ def load_no_robots(cap, rng):
     for i in sample_indices(len(ds), cap, rng):
         r = ds[i]
         msgs = [{"role": m["role"], "content": m["content"]} for m in r["messages"] if m["role"] != "system"]
-        if not msgs or msgs[0]["role"] != "user" or msgs[-1]["role"] != "assistant":
-            continue
-        yield {"id": f"no_robots:{r['prompt_id']}", "messages": msgs, "lang": "en",
+        # Distinct conversations can share a prompt_id. Keep the original row index across samples.
+        yield {"id": f"no_robots:{r['prompt_id']}:{i}", "messages": msgs, "lang": "en",
                "task": r["category"].lower(), "source": "no_robots"}
 
 
@@ -236,6 +236,9 @@ def all_examples(cfg, rng):
 # --- filtering ---------------------------------------------------------------
 def check(example, index, seen):
     """Clean in place; return a drop reason or None."""
+    roles = [m["role"] for m in example["messages"]]
+    if not roles or roles != ["user", "assistant"] * (len(roles) // 2):
+        return "roles"
     lang = example["lang"]
     for m in example["messages"]:
         m["content"] = clean_text(m["content"] or "", lang)

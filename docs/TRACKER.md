@@ -37,6 +37,18 @@ Update this file whenever a task starts or finishes: tick it, move it, and add t
   - Configs carry the adopted budgets (30M main CPT, 4 × 5M ablations, 15k-conversation 1-epoch SFT)
   - Verified on CPU (Windows): unit tests (17 passed), Stage 2 smoke incl. calibration (10 passed), Stage 3–4 smoke (15 passed), `run.py --dry-run`
 
+### Stage 1: data (`python3.12 run.py stage1`)
+Completed 2026-12-27, 21:16–21:34 PKT · Junaid (Codex) · Mac Studio, base revision `211bf80` with the SFT fixes below. Verified A1 splits and FLORES+ with prompt seed 2026.
+
+- [x] 2026-12-27 · Junaid (Codex) · Froze 60 distinct prompts locally, 10 per task and answer language. SHA-256 `1ae4b4fb31468ffff68003abf3c20c219bcd8b637f0d5c8c87378a1e5263bc92`. Review redistribution before publishing.
+- [x] 2026-12-27 · Junaid (Codex) · Qwen2.5-0.5B tokenizer `060db6499f32faf8b98477b0a26969ef7d8b9987` produced 2,552,961 tokens on 820,458 A1 test words (3.112 tokens/word).
+- [x] 2026-12-27 · Junaid (Codex) · Retained 222,174 of 232,598 Urdu documents after dropping 671 near-duplicates, 51 held-out matches and 9,702 documents sharing 13-grams with protected text. Verified both held-out splits against all 2,373 originals each. No whole-document matches across splits after case and whitespace normalization.
+- [x] 2026-12-27 · Junaid (Codex) · FineWeb-Edu `sample-10BT` yielded 12,000,169 training tokens in 14,625 documents, plus 2,000 validation and 2,000 held-out documents. No whole-document matches across splits after case and whitespace normalization.
+- [x] 2026-12-27 · Junaid (Codex) · Built `u75_30M` (29,296 blocks), `u{50,75,90,100}_5M` (4,882 each), `val_ur` and `val_en` (500 each) with mixture seed 1234. Some raw documents exceeded the tokenizer context window. Verified all 49,824 packed blocks contain exactly 1,024 tokens. The cleaned Urdu pool contains 221,999,635 tokens including document separators.
+- [x] 2026-12-27 · Junaid (Codex) · Two real-data checks failed on successive runs. No Robots reused one prompt ID for different conversations and 14 retained conversations had consecutive assistant replies. Added the original source row number to No Robots IDs and filtered malformed turns before deduplication. Rebuilt SFT offline from cached sources. One valid conversation previously excluded as a duplicate replaced a malformed conversation with the same opening prompt.
+- [x] 2026-12-27 · Junaid (Codex) · SFT seed 417 yielded 62,636 conversations (58.35% Urdu), above the planned 40–60k pool. The split has 59,505 training and 3,131 validation examples with no repeated normalized first user messages. The Stage 3 training budget remains 15,000 examples.
+- [x] 2026-12-27 · Junaid (Codex) · All 11 real Stage 1 tests and 116 separate offline tests passed. Verified input hashes, the frozen prompt snapshot and `stage1.ok`.
+
 ## Pending: needs the Mac
 
 - [ ] **MLX engine (`train/cpt_mlx.py`)** still needs a matched real-model comparison. The first four steps reproduce the completed smoke checks.
@@ -47,50 +59,46 @@ Update this file whenever a task starts or finishes: tick it, move it, and add t
   5. On the real model, a 50-step MLX run and a 50-step PyTorch run from the same start give similar loss curves.
   6. MLX API details that may need adjusting to the installed version: `mlx_lm.load`, `optim.join_schedules` / `cosine_decay`, `optim.clip_grad_norm`, `model.save_weights` / `load_weights`, restoring `opt.state` from a checkpoint.
   Until all of this passes, run stage 2 with `--engine torch`.
-- [ ] **Calibration on the Mac**: `python3.12 run.py calibrate` (after stage 1). Record the chosen engine, batch size and tokens/s here, and the projected hours for the 30M-token run.
 
 ## To do
 
 ### Hugging Face setup (can be done now, before training; README "Hugging Face Hub")
 - [ ] Decide the Hub namespace: one member's username, or an organization both members join. Record it here: `<user>` = ______
 - [ ] Create a **write** access token (Settings → Access Tokens)
-- [ ] Accept the FLORES+ dataset terms with the same account (needed for Stage 1)
-- [ ] Run `python3.12 run.py hf-login` with that token and verify the reported account
+- [x] 2026-12-27 · Junaid (Codex) · Verified project-local Hugging Face login and read 1,012 aligned English and Urdu FLORES+ devtest pairs. Publishing credentials are deferred.
 
-### Stage 1: data (`python3.12 run.py stage1`)
-- [ ] Frozen eval prompts (`eval/prompts.jsonl`); commit the file once built
-- [ ] Urdu corpus (near-dedup, decontamination)
-- [ ] English replay (12M tokens)
-- [ ] Mixtures: `u75_30M`, `u{50,75,90,100}_5M`, `val_ur`, `val_en`
-- [ ] SFT dataset
-- [ ] `tests/test_stage1.py` passes
-
-### Stage 2: CPT (`python3.12 run.py stage2`)
-- [ ] Calibration (see "Pending" above)
-- [ ] Main CPT run `cpt-u75-30M`, with loss curves
-- [ ] RQ1 ablations `abl-u50`, `abl-u75`, `abl-u90`, `abl-u100`
+### Stage 2: CPT (balanced Mac experiment)
+- [x] 2026-12-27 · Junaid (Codex) · Ran `python3.12 run.py calibrate --engine torch` at 21:43–21:50 PKT on the M1 Max (24 GPU cores, 32 GiB). Base revision `211bf80`, Stage 1 outputs above, Qwen2.5-0.5B `060db6499f32faf8b98477b0a26969ef7d8b9987`, seed 42, PyTorch 2.16.0 MPS, full FP32 AdamW. Ten-step CPT trials measured 785.6, 864.4 and 850.3 tokens/s at batches 1, 2 and 4. Batch 4 increased swap. The local profile selected batch 2 for CPT and SFT (approximately 383 SFT tokens/s).
+- [x] 2026-12-27 · Junaid (Codex) · Measured one 65,536-token benchmark update at 890 tokens/s and validation over 49,152 tokens at 5,152 tokens/s. A temporary checkpoint took 5.45 s and final export took 0.55 s. Estimated 9.45–9.73 h for the main run and 1.63–1.68 h per ablation, about 16–16.5 h overall including 31 validation passes, 13 checkpoint saves and five exports. These are short-run estimates. Long-run thermal effects, plotting and competing workloads may add time.
+- [x] 2026-12-27 · Junaid (Codex) · Separately benchmarked disabling gradient checkpointing. Batch 2 reached 949.6 tokens/s but increased swap by about 1 GiB. Batch 1 measured 894.1 tokens/s over ten short updates and 944.5 tokens/s for one 65,536-token update with normal memory pressure and no additional swap. That suggests roughly 15–16 h if validation and save rates hold. The project defaults and saved profile still use the standard recipe.
+- [x] 2026-12-27 · Junaid (Codex) · Verified batch 1 with gradient checkpointing off at 22:00–22:09 PKT on `u75_30M`. Four separate benchmark updates of 131,072 tokens each took 555.3 s (944.1 tokens/s). Median GPU use was 99%. All 111 samples showed normal memory pressure, with no additional swap or thermal warnings. Loss moved from 2.608 to 2.598, 3.606 and 3.362 during the abbreviated learning rate schedule. These timings establish throughput only.
+- [x] 2026-12-27 · Junaid (Codex) · Stopped the standard `cpt-u75-30M` run intentionally at 22:38 PKT after 12 of 229 steps (started 22:09). Preserved the original inputs and logs. No partial weights were reused. All five runs must fit in the original nine-hour window.
+- [x] 2026-12-27 · Junaid (Codex) · Before the main CPT run, Qwen2.5-0.5B measured validation loss 2.6462 (PPL 14.10) on Urdu and 2.7324 (PPL 15.37) on English, 100 × 1,024 tokens per language. These are validation baselines only.
+- [x] 2026-12-27 · Junaid (Codex) · The original first step took 138.10 s (949 tokens/s) while the callback reported 1,370. Reset the evaluation timer at train start so baseline validation no longer inflates throughput. The first balanced step took 138.34 s and logged 946.6 tokens/s. The offline suite passed 122 tests, covering both budgets for RQ1 and RQ2 and blocking Hub publication with a mismatched budget.
+- [x] 2026-12-27 · Junaid (Codex) · Prepared `work/balanced` with the same frozen prompts, source splits, validation sets and seed 1234. All 11 Stage 1 checks passed. The main mixture contains 14,648 blocks (14,999,552 tokens). Each RQ1 mixture contains 2,441 blocks (2,499,584 tokens). Use `--root work/balanced --budget balanced` for subsequent stages.
+- [ ] 2026-12-27 · Junaid (Codex) · Started `cpt-u75-15M` at 22:39:58 PKT. Queued `abl-u50`, `abl-u75`, `abl-u90` and `abl-u100` sequentially with a common cutoff of 07:09 PKT on 2026-12-28. Each starts from the same base Qwen revision as calibration. PyTorch MPS, full FP32 AdamW, seed 42, 128 main or 64 comparison accumulation steps. Local launcher `work/stage2_balanced.py` overrides `per_device_batch_size=1 gradient_checkpointing=false logging_steps=1` and `save_steps=25` (main) or `save_steps=20` (comparisons). Preserve these overrides on resume. Exports and final validation pending.
 - [ ] RQ1 plot and table
 
-### Stage 3: SFT (`python3.12 run.py stage3`)
+### Stage 3: SFT (`python3.12 run.py stage3 --root work/balanced --budget balanced`)
 - [ ] `sft-on-cpt`
 - [ ] `sft-on-base` (RQ2 control, identical settings)
 - [ ] SFT loss curves
 
-### Stage 4: evaluation (`python3.12 run.py stage4`)
+### Stage 4: evaluation (`python3.12 run.py stage4 --root work/balanced --budget balanced`)
 - [ ] Perplexity: Base, Instruct, CPT, both SFT models, ablations
 - [ ] Generations (chat and few-shot) and automatic metrics
 - [ ] Record the served model, token usage, truncations and cumulative spending for the full evaluation. Include the pilot in the USD 15 budget.
 - [ ] LLM judge: pointwise and pairwise
 - [ ] Judge spot check (15 items) and agreement rate
-- [ ] Aggregate tables and figures (`work/results/report_tables.md`)
+- [ ] Aggregate tables and figures (`work/balanced/results/report_tables.md`)
 - [ ] RQ2 significance test
 
 ### Deliverables
-- [ ] Upload the CPT model after Stage 2: `python3.12 run.py publish --hf-user <user>` (private)
+- [ ] Upload the CPT model after Stage 2: `python3.12 run.py publish --root work/balanced --budget balanced --hf-user <user>` (private)
 - [ ] Upload both SFT models after Stage 3 (same command; already-uploaded models are updated)
 - [ ] Re-run `publish` after Stage 4 so the model cards include the evaluation results
 - [ ] Review the three model cards; at submission make the repos public (`publish --public`) and put the links in the README and report
-- [ ] Gradio demo (`python3.12 run.py demo`); optional HF Space
+- [ ] Gradio demo (`python3.12 run.py demo --root work/balanced`); optional HF Space
 - [ ] Failure-case analysis (forgetting, repetition, omissions, script errors)
 - [ ] Report, 4–6 pages (data, method, results, RQ1, RQ2, failures, limitations; state the budgets and the training engine used)
 - [ ] README results table and HF links
@@ -99,5 +107,5 @@ Update this file whenever a task starts or finishes: tick it, move it, and add t
 ## Notes
 
 - FLORES+ is gated: accept its terms with the HF account you log in with, or explicitly choose `--translation-source opus` before freezing the benchmark.
-- An earlier Stage 1 attempt on Colab didn't finish; Stage 1 starts fresh on the Mac.
+- The earlier Colab attempt did not finish. The completed Mac run used fresh Stage 1 outputs.
 - If calibration shows full fine-tuning is too slow, use `--lora` for every stage (RQ2 needs both SFT runs identical).

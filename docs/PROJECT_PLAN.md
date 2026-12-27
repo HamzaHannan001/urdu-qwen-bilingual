@@ -19,7 +19,7 @@
 - **Device layer (`train/device.py`):** hardware keys in the configs are `auto`. On the M1 Max they resolve to fp32 training (M1 has no fast bf16, and MPS mixed precision is fragile), plain AdamW (no CUDA, so no 8-bit Adam), no dataloader workers, and `PYTORCH_ENABLE_MPS_FALLBACK=1`. Inference (perplexity, generation, demo) runs in fp16 on the GPU. Finals are saved in bf16.
 - **Calibration (`train/calibrate.py`):** before the first CPT run, short benchmarks at increasing per-device batch sizes pick the fastest that fits and save it to `work/hw_profile.json`. The global batch never changes; gradient accumulation absorbs the per-device batch.
 - **MLX engine (`train/cpt_mlx.py`):** a CPT implementation on Apple's MLX framework with the same inputs and outputs as `train/cpt.py`. Calibration defaults to PyTorch. With `--engine auto`, MLX must be at least 1.5× faster for selection. It must be verified on the Mac before its results are used (tracker).
-- **Throughput and time:** expect roughly 1–2 k tok/s for full fine-tuning in fp32 with PyTorch on MPS (calibration gives the real number). The budgets train about 65 M tokens in total, so about **12–20 hours**; run overnight with `caffeinate -dims`. If calibration measures under 1 k tok/s, switch to LoRA (`--lora`, all runs) or cut the main CPT to 20 M tokens.
+- **Throughput and time.** The M1 Max sustained about 944 tokens/s in a four-update full FP32 CPT benchmark with batch size 1 and gradient checkpointing off. Allow time for validation, saves and exports across all five runs. See the [tracker](TRACKER.md) for measurements and the selected budget.
 - **Storage:** about 1 GB for the A1 corpus, a few GB for English replay, mixtures and SFT data, about 5 GB of Hugging Face cache, and about 6 GB for the one live checkpoint (deleted after the final save). Under 40 GB in total.
 
 ### 0.2 Budgets
@@ -30,7 +30,7 @@
 | SFT (RQ2: both runs) | fixed 15 k-conversation subset, 1 epoch, global batch 64 conversations |
 | Perplexity | 200 k tokens per dataset |
 
-These are sized to the single Mac (about 12–20 hours of training). They are enough to show the RQ1 trade-off and the RQ2 difference; state them in the report as a limitation.
+These are the standard budgets. For the nine-hour Stage 2 window on 2026-12-27, use `--budget balanced` with 15 M main tokens and 2.5 M per RQ1 ratio. Keep global batch sizes, starting model, sampling procedure, validation sets and downstream budgets fixed. Compare ratios only within the same budget. Report the shorter training duration as a limitation for both RQ1 and the CPT starting point for RQ2.
 
 | Asset (A1) | Where | Reuse in project |
 |---|---|---|
@@ -68,7 +68,7 @@ These are sized to the single Mac (about 12–20 hours of training). They are en
 - **Held-out English PPL set:** 2,000 FineWeb-Edu documents in a separate ID hash bucket, disjoint from replay and the 2,000 validation documents. Add the `wikitext-103` test split for comparability.
 
 ### 1.3 Mixture builder (`build_mixture.py`)
-- **Inputs:** `--urdu-ratio {0.5,0.75,0.9,1.0}` and `--total-tokens N` (30 M main, 5 M ablations).
+- The mixture builder takes `--urdu-ratio {0.5,0.75,0.9,1.0}` and `--total-tokens N`. The runner supplies the token counts from §0.2.
 - The builder samples documents by Qwen token count to hit the ratio, shuffles with a fixed seed, then **packs** them into 1,024-token sequences. Documents are joined with `<|endoftext|>` (Qwen's EOS, ID 151643).
 - It writes `data/cpt/mix_u{ratio}/` (Arrow) and a `stats.json` holding token counts per language and source. The report's dataset tables come from this file.
 
@@ -97,7 +97,7 @@ Processing steps:
 - `transformers` `Trainer` (or `trl.SFTTrainer` with `dataset_text_field` and packing), causal LM objective, packed 1,024-token blocks.
 - **Method: full fine-tuning.** The 0.5B model takes about 8 GB of weights, grads and Adam state, plus activations with gradient checkpointing on, well within the M1 Max's 32 GB. It adapts the Urdu embeddings best.
 - **LoRA option (`--lora`):** `r=64, alpha=128, dropout=0.05` on all linear layers, with **embeddings frozen**. Qwen2.5-0.5B ties its input and output embeddings, and `modules_to_save` would untie them. Used only if calibration shows full fine-tuning is too slow, and then for every run. QLoRA is unnecessary at 0.5B.
-- **Main run:** Urdu:English **75:25**, 30 M tokens, 1 epoch.
+- The main run uses **75% Urdu and 25% English** for one epoch, with 30 M tokens on standard or 15 M on balanced.
 
 | Hyper-parameter | Full fine-tuning | LoRA |
 |---|---|---|
@@ -108,7 +108,7 @@ Processing steps:
 | Eval / save | every 50 steps on A1 `val.txt` plus the English val slice (ablations: eval 20, save 40) | same |
 
 - **Monitoring:** log to Weights & Biases or TensorBoard. Track train loss, Urdu val loss and English val loss **as separate curves**. A rising English curve shows catastrophic forgetting directly.
-- **Output:** checkpoint `cpt-u75`, LoRA-merged if applicable, pushed to the Hub as `<org>/qwen2.5-0.5b-urdu-cpt`.
+- The runner exports `cpt-u75-30M/final` or `cpt-u75-15M/final` under the selected root's `runs/` directory. Hub publication is separate.
 
 ### 2.2 Calibration before training
 `run.py stage2` runs `train.calibrate` once: about ten optimizer steps per per-device batch size (also MLX when requested), each in its own process. The fastest setting goes to `work/hw_profile.json`, and every training run reads it. The measured tokens/s also projects the run time; if the 30 M-token run would exceed about 8 hours, switch to `--lora` or reduce the budget before starting. Runs resume from the newest checkpoint, so a sleep or restart costs at most `save_steps`.
@@ -157,7 +157,7 @@ FLORES+ is gated on Hugging Face: accept its terms before Stage 1. Without acces
 
 ### 4.3 Required experiment, RQ1: Urdu proportion against English retention
 - **Controlled variable:** the Urdu share in CPT, at **50 / 75 / 90 / 100%** (75% is also the main run's ratio).
-- **Fixed:** total tokens (5 M each), hyper-parameters, seed and method (full fine-tuning, as in the main run).
+- Hold the token count (5 M each on standard or 2.5 M each on balanced), hyperparameters, seed and training method fixed across all four ratios.
 - **Measures:** Urdu PPL (A1 test), English PPL (FineWeb/wikitext), and optionally 0-shot English `lm-eval-harness` (ARC-Easy, HellaSwag subsets) and Urdu Belebele (`urd_Arab`).
 - **Deliverables:** a two-axis plot of Urdu PPL against English PPL across the ratios, a table and a stated conclusion that justifies the 75:25 choice. If a ratio in the 20–30% English window dominates, pick that one.
 
