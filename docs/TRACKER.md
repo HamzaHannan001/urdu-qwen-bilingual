@@ -27,10 +27,10 @@ Update this file whenever a task starts or finishes: tick it, move it, and add t
 Whoever is on the Mac picks these up first, in this order.
 
 - [ ] **`python3 run.py setup`** on macOS: venv, PyTorch with MPS, packages, `mlx` + `mlx-lm`. `python3 run.py check` should report `"kind": "mps"` and batch 4 for CPT.
+- [ ] **Smoke tests on MPS**: `PY=.venv/bin/python bash tests/smoke_stage1.sh .smoke`, then `smoke_stage2.sh` and `smoke_stage34.sh`. They only ran on CPU so far. Watch for ops falling back to the CPU and for fp16 inference problems (if generation produces NaN or garbage, change `inference_dtype` for MPS in `train/device.py` to float32).
 - [ ] **Pin library versions**: once setup and the smoke tests pass, freeze the exact versions and commit them, so all runs use the same libraries:
   `.venv/bin/pip freeze --exclude-editable > requirements-lock.txt && git add requirements-lock.txt && git commit -m "Pin package versions from the Mac" && git push`
   From then on `python3 run.py setup` on macOS installs from the lock file. Update the lock only on purpose (and note why here); don't upgrade packages mid-project.
-- [ ] **Smoke tests on MPS**: `PY=.venv/bin/python bash tests/smoke_stage1.sh .smoke`, then `smoke_stage2.sh` and `smoke_stage34.sh`. They only ran on CPU so far. Watch for ops falling back to the CPU and for fp16 inference problems (if generation produces NaN or garbage, change `inference_dtype` for MPS in `train/device.py` to float32).
 - [ ] **MPS peak memory**: `device.peak_memory_gb()` reports MPS *current* driver memory (PyTorch has no MPS peak API). Check that the numbers in benchmark summaries look plausible.
 - [ ] **MLX engine (`train/cpt_mlx.py`): written but never run.** Verify on the Mac:
   1. `python -m train.cpt_mlx --config configs/cpt_main.yaml --data-root .smoke/data --runs-root .smoke/runs --set model_name_or_path=.smoke/tiny-qwen train_dir=mixtures/u75_1M tokens_per_step=4096 per_device_batch_size=2 max_steps=6 eval_steps=3 save_steps=3 eval_max_blocks=4 delete_checkpoints=false run_name=tiny-mlx`
