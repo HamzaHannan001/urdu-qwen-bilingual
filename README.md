@@ -19,7 +19,7 @@ python3 run.py setup                          # .venv, PyTorch for this hardware
 export GEMINI_API_KEY=<your key>              # judge key (Windows PowerShell: $env:GEMINI_API_KEY="<key>")
 python3 run.py all --a1 ~/data/train_data     # every stage; outputs go to ./work
 ```
-- One stage at a time: `python3 run.py stage1 --a1 <dir>`, then `stage2`, `stage3`, `stage4`. `python3 run.py demo` starts the chat demo.
+- One stage at a time: `python3 run.py stage1 --a1 <dir>`, then `stage2`, `stage3`, `stage4`. `python3 run.py demo` starts the chat demo; `python3 run.py publish --hf-user <user>` uploads the models (see below).
 - `python3 run.py check` shows the device and the settings training will use; `--dry-run` prints the commands without running them.
 - After any interruption, re-run the same command: finished steps are skipped and training resumes from its last checkpoint.
 - If the free judge quota runs out, re-run `stage4` later; finished judgements are cached.
@@ -33,6 +33,30 @@ python3 run.py all --a1 ~/data/train_data     # every stage; outputs go to ./wor
 | RQ1 ablations | 4 Urdu ratios (50/75/90/100%) × 5M tokens |
 | SFT (both RQ2 runs identical) | 15,000 conversations, 1 epoch |
 | Perplexity | 200k tokens per dataset |
+
+## Hugging Face Hub (model weights deliverable)
+
+Three models are published, each with a generated model card (data, hyper-parameters, evaluation, limitations). The weights are merged checkpoints in bf16 (about 1 GB each); LoRA runs are merged before saving.
+
+| Repo | Model | Ready after |
+|---|---|---|
+| `<user>/qwen2.5-0.5b-urdu-cpt` | continual pre-training checkpoint (75% Urdu, 30M tokens) | Stage 2 |
+| `<user>/qwen2.5-0.5b-urdu-chat` | final chat model: SFT on the CPT model | Stage 3 |
+| `<user>/qwen2.5-0.5b-urdu-sft-direct` | RQ2 control: SFT on the base model | Stage 3 |
+
+**One-time setup (can be done before training):**
+1. Create a Hugging Face account, or an organization that both group members join. Its name is `<user>` above.
+2. Create an access token with **write** permission: Settings → Access Tokens → New token → Write.
+3. On the training machine: `.venv/bin/hf auth login` and paste the token. The same login also gives access to the gated FLORES+ dataset (accept its terms first).
+4. Optional check: `.venv/bin/hf auth whoami` shows the account and its organizations.
+
+**Upload:**
+```bash
+python3 run.py publish --hf-user <user>             # uploads every model that is trained so far (private repos)
+python3 run.py publish --hf-user <user>             # re-run after stage4: refreshes the cards with the results
+python3 run.py publish --hf-user <user> --public    # at submission: make the repos public
+```
+Repos are created automatically and stay private until `--public`. Review each card (`work/runs/<run>/final/README.md`) before making it public. To demo from the Hub, set `MODEL_ID=<user>/qwen2.5-0.5b-urdu-chat` (see `demo/README.md`).
 
 ## Hardware: one code path, tuned per machine
 

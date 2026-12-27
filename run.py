@@ -7,6 +7,7 @@
     python run.py calibrate                  # measure speed, save work/hw_profile.json (stage2 runs it if missing)
     python run.py stage2 | stage3 | stage4
     python run.py demo
+    python run.py publish --hf-user <name>   # upload the 3 models + model cards to the HF Hub (private)
     python run.py check                      # show the device and the settings training would use
 
 Works the same on macOS (Apple silicon, MPS or MLX), Linux and Windows (CUDA or CPU). Uses only
@@ -282,9 +283,7 @@ class Pipeline:
             print("Judge results incomplete: re-run `python run.py stage4` to continue (cached work is skipped).")
         print("Next (manual):\n"
               f"  1. Fill in {self.p(R, 'judge', 'spot_check.md')} and annotate {self.p(R, 'failure_candidates.md')}\n"
-              f"  2. Hub upload: python -m train.push_model --run {self.p(runs, 'sft-on-cpt')} "
-              f"--repo <hf-user>/qwen2.5-0.5b-urdu-chat --kind sft --results {R}\n"
-              f"     (same for {self.p(runs, MAIN_RUN)} --kind cpt and {self.p(runs, 'sft-on-base')} --kind sft)\n"
+              "  2. Hub upload (refreshes the model cards with these results): python run.py publish --hf-user <name>\n"
               "  3. Demo: python run.py demo")
 
     def judge(self, gens):
@@ -309,6 +308,23 @@ class Pipeline:
             print("Judge stopped early (most likely the free daily quota). Finished judgements are cached.")
         return ok
 
+    def publish(self):
+        """Upload the three deliverable models with generated model cards (private unless --public)."""
+        if not self.a.hf_user:
+            sys.exit("Pass --hf-user <your Hugging Face username or organization>.")
+        models = [(MAIN_RUN, "qwen2.5-0.5b-urdu-cpt", "cpt"), ("sft-on-cpt", "qwen2.5-0.5b-urdu-chat", "sft"),
+                  ("sft-on-base", "qwen2.5-0.5b-urdu-sft-direct", "sft")]
+        results = ["--results", self.results] if os.path.exists(self.p(self.results, "report_tables.md")) else []
+        if not results:
+            print("note: no evaluation results yet; model cards will lack the results table (re-run publish after stage4)")
+        for run, repo, kind in models:
+            if not self.a.dry_run and not os.path.exists(self.p(self.runs, run, "final", "config.json")):
+                print(f"skip: {run} not trained yet")
+                continue
+            self.step(f"upload {run} -> {self.a.hf_user}/{repo}")
+            self.run("-m", "train.push_model", "--run", self.p(self.runs, run), "--repo", f"{self.a.hf_user}/{repo}",
+                     "--kind", kind, *results, *(["--public"] if self.a.public else []))
+
     def demo(self):
         model = self.a.model or self.p(self.runs, "sft-on-cpt", "final")
         self.need(self.p(model, "config.json") if os.path.isdir(model) else model, "train the chat model first")
@@ -318,7 +334,7 @@ class Pipeline:
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["setup", "check", "all", "stage1", "calibrate", "stage2", "stage3", "stage4",
-                                        "demo"])
+                                        "demo", "publish"])
     ap.add_argument("--a1", help="folder with the Assignment 1 train.txt, val.txt, test.txt (stage1)")
     ap.add_argument("--root", default=os.path.join(REPO, "work"), help="output folder (default: <repo>/work)")
     ap.add_argument("--engine", choices=["auto", "torch", "mlx"], default="auto",
@@ -327,6 +343,8 @@ def main():
     ap.add_argument("--no-calibrate", action="store_true", help="stage2: skip calibration, use per-device defaults")
     ap.add_argument("--model", help="demo: model folder or Hub id")
     ap.add_argument("--share", action="store_true", help="demo: temporary public link")
+    ap.add_argument("--hf-user", help="publish: Hugging Face username or organization")
+    ap.add_argument("--public", action="store_true", help="publish: make the Hub repos public (default private)")
     ap.add_argument("--dry-run", action="store_true", help="print the commands without running them")
     a = ap.parse_args()
 
@@ -342,6 +360,8 @@ def main():
         return pl.check()
     if a.command == "demo":
         return pl.demo()
+    if a.command == "publish":
+        return pl.publish()
     if a.command == "calibrate":
         return pl.calibrate(force=True)
     for stage in ("stage1", "stage2", "stage3", "stage4"):

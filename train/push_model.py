@@ -1,7 +1,7 @@
 """Push a trained model to the Hugging Face Hub with a generated model card.
 
-    python -m train.push_model --run runs/sft-on-cpt --repo <user>/qwen2.5-0.5b-urdu-chat --kind sft \
-        --results results --private
+    python -m train.push_model --run work/runs/sft-on-cpt --repo <user>/qwen2.5-0.5b-urdu-chat --kind sft \
+        --results work/results
     python -m train.push_model --run work/runs/cpt-u75-30M --repo <user>/qwen2.5-0.5b-urdu-cpt --kind cpt
 
 The card is built from <run>/resolved_config.json, <run>/{cpt,sft}_summary.json and, when given,

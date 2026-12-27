@@ -43,8 +43,13 @@ Whoever is on the Mac picks these up first, in this order.
 
 ### Setup (Mac)
 - [ ] Download the A1 `train_data/` from Drive to the Mac
-- [ ] Accept the FLORES+ terms on Hugging Face; `.venv/bin/hf auth login`
-- [ ] Set `GEMINI_API_KEY` (free, aistudio.google.com) and `HF_TOKEN`
+- [ ] Set `GEMINI_API_KEY` (free, aistudio.google.com)
+
+### Hugging Face setup (can be done now, before training; README "Hugging Face Hub")
+- [ ] Decide the Hub namespace: one member's username, or an organization both members join. Record it here: `<user>` = ______
+- [ ] Create a **write** access token (Settings → Access Tokens)
+- [ ] Accept the FLORES+ dataset terms with the same account (needed for Stage 1)
+- [ ] `.venv/bin/hf auth login` on the Mac with that token; `.venv/bin/hf auth whoami` shows the account
 
 ### Stage 1: data (`python3 run.py stage1 --a1 <dir>`)
 - [ ] Frozen eval prompts (`eval/prompts.jsonl`); commit the file once built
@@ -75,7 +80,10 @@ Whoever is on the Mac picks these up first, in this order.
 - [ ] RQ2 significance test
 
 ### Deliverables
-- [ ] Push the 3 models to the HF Hub with model cards (`-urdu-cpt`, `-urdu-chat`, `-sft-direct`)
+- [ ] Upload the CPT model after Stage 2: `python3 run.py publish --hf-user <user>` (private)
+- [ ] Upload both SFT models after Stage 3 (same command; already-uploaded models are updated)
+- [ ] Re-run `publish` after Stage 4 so the model cards include the evaluation results
+- [ ] Review the three model cards; at submission make the repos public (`publish --public`) and put the links in the README and report
 - [ ] Gradio demo (`python3 run.py demo`); optional HF Space
 - [ ] Failure-case analysis (forgetting, repetition, omissions, script errors)
 - [ ] Report, 4–6 pages (data, method, results, RQ1, RQ2, failures, limitations; state the budgets and the training engine used)
