@@ -110,7 +110,12 @@ class Pipeline:
             self.run("-m", "pip", "install", "-q", "torch", "--index-url", "https://download.pytorch.org/whl/cpu")
 
         self.step("project packages")
-        self.run("-m", "pip", "install", "-q", "-r", self.p(REPO, "requirements.txt"))
+        lock = self.p(REPO, "requirements-lock.txt")   # exact versions frozen on the project Mac
+        if IS_MAC and os.path.exists(lock):
+            print("installing the pinned versions from requirements-lock.txt")
+            self.run("-m", "pip", "install", "-q", "-r", lock)
+        else:
+            self.run("-m", "pip", "install", "-q", "-r", self.p(REPO, "requirements.txt"))
         if IS_MAC and platform.machine() == "arm64":
             if not self.run("-m", "pip", "install", "-q", "mlx", "mlx-lm", check=False):
                 print("note: MLX not installed; calibration will compare PyTorch settings only")

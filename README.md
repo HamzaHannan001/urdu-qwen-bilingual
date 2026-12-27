@@ -2,6 +2,21 @@
 
 CS 417 semester project, LLM Group 01. Plan: [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md). Progress: [`docs/TRACKER.md`](docs/TRACKER.md).
 
+## Start here (new to the project)
+
+1. **Clone** the repo on the training machine (the Mac Studio): `git clone https://github.com/HamzaHannan001/urdu-qwen-bilingual.git`
+2. **Install Python 3.12** (python.org installer, or `brew install python@3.12`) and Git.
+3. **Read** [`docs/TRACKER.md`](docs/TRACKER.md) top to bottom. It lists what is done, what is pending and in which order. The plan ([`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md)) explains why.
+4. **Set up:** `python3 run.py setup`, then `python3 run.py check` (it should report `"kind": "mps"` on the Mac).
+5. **Accounts** (see the tracker's setup sections): Hugging Face login with a write token and the FLORES+ terms accepted, a Gemini key, and the Assignment 1 `train_data/` downloaded from Drive.
+6. **Work through the tracker's "Pending: needs the Mac" list first**, then the stages in order (Quick start below).
+7. **Keep the tracker current:** tick items with the date and your name, and note measured numbers (calibration speed, run times) and anything that broke. Commit and push tracker updates with the code changes they describe:
+   ```bash
+   git pull                              # before starting work
+   git add -A && git commit -m "<what changed>" && git push
+   ```
+   Never commit `work/` (data, checkpoints, results; it is git-ignored), `.env` files or API keys.
+
 ## Quick start
 
 One script, `run.py`, runs every stage on the machine in front of you: macOS on Apple silicon (the project machine is a Mac Studio, M1 Max, 32 GB), Linux or Windows, with an NVIDIA GPU, an Apple GPU, or only a CPU. It needs only the standard library to start, and runs every step inside `.venv`.
@@ -23,6 +38,7 @@ python3 run.py all --a1 ~/data/train_data     # every stage; outputs go to ./wor
 - `python3 run.py check` shows the device and the settings training will use; `--dry-run` prints the commands without running them.
 - After any interruption, re-run the same command: finished steps are skipped and training resumes from its last checkpoint.
 - If the free judge quota runs out, re-run `stage4` later; finished judgements are cached.
+- On macOS, `setup` installs the exact package versions in `requirements-lock.txt` when that file exists, so every run uses the same library versions.
 - On a Mac, keep it awake during long runs: `caffeinate -dims python3 run.py all --a1 <dir>`.
 
 **Budgets** (the adopted plan; state them in the report):
