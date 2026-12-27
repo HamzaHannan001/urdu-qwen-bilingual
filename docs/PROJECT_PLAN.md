@@ -13,9 +13,11 @@
 
 ## 0. What Assignment 1 already gives us (from `submission/`)
 
+**Assignment 1 data (Google Drive):** https://drive.google.com/drive/folders/1t7yA6X2kbKrWQQKJ1jt-8OS-pPrxtR2T. It holds `train_data/` (`train.txt`, `val.txt`, `test.txt`). Download it, or copy it to `My Drive/LLM Project/` for Colab.
+
 | Asset (A1) | Where | Reuse in project |
 |---|---|---|
-| Cleaned Urdu corpus: 655.57 MB, 237,344 docs, 78.06 M words. Sources: Wikipedia, Wikisource, Urdu News 1M, CC-100 | Drive `train_data/train.txt`, `val.txt`, `test.txt` | **This is the CPT Urdu corpus.** It already has HTML stripped, mojibake repaired, NFC normalization, an Urdu letter-variant fold, a language filter, exact deduplication and repeated-line removal |
+| Cleaned Urdu corpus: 655.57 MB, 237,344 docs, 78.06 M words. Sources: Wikipedia, Wikisource, Urdu News 1M, CC-100 | [Drive `train_data/`](https://drive.google.com/drive/folders/1t7yA6X2kbKrWQQKJ1jt-8OS-pPrxtR2T): `train.txt`, `val.txt`, `test.txt` | **This is the CPT Urdu corpus.** It already has HTML stripped, mojibake repaired, NFC normalization, an Urdu letter-variant fold, a language filter, exact deduplication and repeated-line removal |
 | Document-level 98/1/1 split (seed 417), docs separated by `<\|endoftext\|>` | same | `val.txt` is the CPT validation set (loss curves). **`test.txt` is the held-out Urdu PPL set.** Never train on it |
 | `normalize.py` (NFC, ی/ک/ہ folding, ASCII digits, keeps ZWNJ) | `Code/normalize.py` | Use the same normalization on SFT Urdu data, eval prompts and **demo input**, so the model sees text in the form it was trained on |
 | `clean_corpus.py` (mojibake fix, Urdu-hint filter, contact/PII regex, boilerplate regex, dedup) | `Code/clean_corpus.py` | Reuse its filters on the SFT Urdu data and on the English replay data |

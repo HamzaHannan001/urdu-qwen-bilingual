@@ -55,7 +55,7 @@ the reduced budgets in the report.
 
 ### Run (Colab / Kaggle, from the repo root)
 
-Use `notebooks/stage1_data.ipynb`, or run these commands directly. `A1` is the folder holding the Assignment 1 `train.txt`, `val.txt` and `test.txt` (the shared Drive `train_data/`).
+Use `notebooks/stage1_data.ipynb`, or run these commands directly. `A1` is the folder holding the Assignment 1 `train.txt`, `val.txt` and `test.txt` (the shared Drive `train_data/`: https://drive.google.com/drive/folders/1t7yA6X2kbKrWQQKJ1jt-8OS-pPrxtR2T).
 
 ```bash
 pip install -r requirements.txt
