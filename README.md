@@ -2,6 +2,44 @@
 
 CS 417 semester project, LLM Group 01. The full plan is in `../PROJECT_PLAN.md`.
 
+## Quick start: run everything on a Windows laptop GPU (fast plan)
+
+`run_local.ps1` runs all four stages in order on one machine. Its settings target an 8 GB GPU
+(RTX 4070 Laptop): one sequence per step with gradient accumulation, 8-bit AdamW, bf16 and
+gradient checkpointing. It uses reduced token budgets to finish in roughly 6–8 hours of compute.
+
+| | Fast plan (this script) | Full plan (notebooks) |
+|---|---|---|
+| Main CPT | 30M tokens, 75% Urdu | 100M tokens |
+| RQ1 ablations | 4 ratios (50/75/90/100% Urdu) × 5M tokens | 6 ratios × 25M |
+| SFT (both RQ2 runs identical) | 15,000 conversations, 1 epoch | all (~55k), 2 epochs |
+| Perplexity | 200k tokens per dataset | 400k |
+
+**Prerequisites (once).**
+1. A recent NVIDIA driver, plus Python 3.12 from python.org (tick "Add python.exe to PATH") and Git.
+2. Clone this repo onto a drive with **~80 GB free**.
+3. Copy the Assignment 1 `train_data` folder (`train.txt`, `val.txt`, `test.txt`) onto the laptop.
+4. Hugging Face: accept the FLORES+ terms at https://huggingface.co/datasets/openlanguagedata/flores_plus.
+   Without them the script falls back to OPUS translation prompts.
+5. A free Gemini API key from https://aistudio.google.com for the LLM judge.
+
+**Run** (PowerShell, in the repo folder):
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass        # allow this script in the current window
+.\run_local.ps1 -Stage setup                     # venv, CUDA PyTorch, packages, GPU check (~10 min)
+.\.venv\Scripts\hf.exe auth login                # paste a Hugging Face token (read access is enough)
+$env:GEMINI_API_KEY = "<your key>"               # judge key, for this window
+.\run_local.ps1 -A1 D:\data\train_data           # all stages; outputs go to .\work
+```
+- To run one stage at a time, add `-Stage stage1` (or `stage2`, `stage3`, `stage4`).
+- To print the commands without running them, add `-DryRun`.
+- After any interruption, re-run the same command. Finished steps are skipped and training resumes from its last checkpoint.
+- If Stage 2 runs out of GPU memory, add `-Lora`. Use it for every stage, so the RQ2 runs stay identical.
+- If the free Gemini quota runs out mid-judge, re-run `-Stage stage4` later. Finished judgements are cached.
+
+Keep the laptop plugged in, on the best-performance power mode, with sleep turned off. State
+the reduced budgets in the report.
+
 ## Stage 1: data curation (implemented)
 
 | Step | Script | Output |

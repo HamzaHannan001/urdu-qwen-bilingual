@@ -12,3 +12,5 @@ stage1_outputs/
 *.pt
 .env
 .ipynb_checkpoints/
+.venv/
+work/
