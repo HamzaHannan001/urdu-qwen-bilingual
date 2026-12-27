@@ -27,9 +27,8 @@ import os
 import shutil
 import time
 
-import numpy as np
-
 from train.config import load_config
+from train.run_state import prepare_run
 
 
 def require_mlx():
@@ -45,6 +44,7 @@ def require_mlx():
 
 
 def load_blocks(path, limit=None):
+    import numpy as np
     from datasets import load_from_disk
     ds = load_from_disk(path)
     if limit:
@@ -62,7 +62,21 @@ def peak_memory_gb(mx):
     return None
 
 
+def checkpoint_due(step: int, total: int, interval: int, *, keep_final: bool) -> bool:
+    """Retained final checkpoints let a later max_steps increase resume exactly."""
+    return keep_final if step == total else step % interval == 0
+
+
+def batch_slices(blocks: int, batch_size: int):
+    """Weight each microbatch by its fraction of this step's fixed-length blocks."""
+    for start in range(0, blocks, batch_size):
+        stop = min(start + batch_size, blocks)
+        yield slice(start, stop), (stop - start) / blocks
+
+
 def main():
+    import numpy as np
+
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config", required=True)
     p.add_argument("--data-root", default="data")
@@ -85,9 +99,8 @@ def main():
 
     out_dir = os.path.join(a.runs_root, cfg["run_name"] + ("-benchmark" if a.benchmark else ""))
     final_dir = os.path.join(out_dir, "final")
-    if not a.benchmark and os.path.exists(os.path.join(final_dir, "config.json")) and not cfg.get("retrain") \
-            and not glob.glob(os.path.join(out_dir, "checkpoint-*")):
-        print(f"{cfg['run_name']} is already finished ({final_dir}); skipping. Add --set retrain=true to retrain.")
+    cfg.update(per_device_batch_size=bs, precision="fp32")
+    if not a.benchmark and not prepare_run(out_dir, cfg, a.data_root, stage="cpt", engine="mlx"):
         return
     os.makedirs(out_dir, exist_ok=True)
 
@@ -98,8 +111,11 @@ def main():
     evals = {k: load_blocks(os.path.join(a.data_root, d), cfg.get("eval_max_blocks"))
              for k, d in (cfg.get("eval_dirs") or {}).items()}
     total_steps = a.benchmark or cfg.get("max_steps", -1)
+    steps_per_epoch = math.ceil(len(train) / (bs * accum))
     if total_steps <= 0:
-        total_steps = len(train) // (bs * accum)
+        total_steps = steps_per_epoch
+    elif total_steps > steps_per_epoch:
+        raise SystemExit(f"Requested {total_steps} MLX steps but only {steps_per_epoch} fit in one epoch.")
     warmup = max(1, round(cfg.get("warmup_ratio", 0.02) * total_steps))
     lr = float(cfg["learning_rate"])
     min_lr = lr * cfg.get("min_lr_ratio", 0.0)
@@ -146,7 +162,7 @@ def main():
     step, history = 0, []
     summary_path = os.path.join(out_dir, "cpt_summary.json")
     summary = {"run_name": cfg["run_name"], "engine": "mlx", "tokens_per_step": tokens_per_step, "grad_accum": accum,
-               "per_device_batch_size": bs, "train_tokens": int(train.size), "precision": "fp32",
+               "per_device_batch_size": bs, "dataset_tokens": int(train.size), "precision": "fp32",
                "device": "mps:Apple silicon (mlx)", "world_size": 1}
     ckpts = sorted(glob.glob(os.path.join(out_dir, "checkpoint-*")), key=lambda d: int(d.rsplit("-", 1)[-1]))
     if ckpts and not a.benchmark:
@@ -166,7 +182,7 @@ def main():
             json.dump(summary, f, indent=2)
 
     order = np.random.default_rng(cfg.get("seed", 42)).permutation(len(train))
-    micro = bs * accum
+    blocks_per_step = bs * accum
 
     def save_checkpoint():
         ck = os.path.join(out_dir, f"checkpoint-{step}")
@@ -185,29 +201,28 @@ def main():
     t_start = time.time()
     eval_time = 0.0
     while step < total_steps:
-        idx = order[step * micro:(step + 1) * micro]
-        if len(idx) < micro:
-            break
-        acc, loss_sum = None, 0.0
-        for j in range(accum):
-            x = mx.array(train[idx[j * bs:(j + 1) * bs]])
+        idx = order[step * blocks_per_step:(step + 1) * blocks_per_step]
+        acc, step_loss = None, 0.0
+        for span, weight in batch_slices(len(idx), bs):
+            x = mx.array(train[idx[span]])
             loss, grads = loss_and_grad(model, x)
-            acc = grads if acc is None else tree_map(lambda g1, g2: g1 + g2, acc, grads)
+            weighted = tree_map(lambda g: g * weight, grads)
+            acc = weighted if acc is None else tree_map(lambda g1, g2: g1 + g2, acc, weighted)
             mx.eval(acc, loss)
-            loss_sum += loss.item()
-        acc = tree_map(lambda g: g / accum, acc)
+            step_loss += loss.item() * weight
         acc, grad_norm = optim.clip_grad_norm(acc, cfg.get("max_grad_norm", 1.0))
         opt.update(model, acc)
         mx.eval(model.parameters(), opt.state)
         step += 1
-        window_loss.append(loss_sum / accum)
+        window_loss.append(step_loss)
 
         if step % log_every == 0 or step == total_steps:
             elapsed = max(1e-6, time.time() - t_start - eval_time)
+            seen = min(step * tokens_per_step, train.size)
             entry = {"step": step, "loss": float(np.mean(window_loss)), "grad_norm": float(grad_norm.item()),
                      "learning_rate": float(schedule(mx.array(step)).item()),
-                     "train_tokens_per_sec": round((step - step0) * tokens_per_step / elapsed, 1),
-                     "tokens_seen_M": round(step * tokens_per_step / 1e6, 2)}
+                     "train_tokens_per_sec": round((seen - step0 * tokens_per_step) / elapsed, 1),
+                     "tokens_seen_M": round(seen / 1e6, 2)}
             history.append(entry)
             window_loss = []
             print(json.dumps(entry))
@@ -216,9 +231,11 @@ def main():
             history.append({"step": step, **evaluate()})
             eval_time += time.time() - e0
             print(json.dumps(history[-1]))
-        if not a.benchmark and step % cfg.get("save_steps", 50) == 0 and step < total_steps:
+        if not a.benchmark and checkpoint_due(step, total_steps, cfg.get("save_steps", 50),
+                                              keep_final=not cfg.get("delete_checkpoints", True)):
             save_checkpoint()
 
+    summary["train_tokens"] = min(step * tokens_per_step, int(train.size))
     summary["train_runtime_hours"] = round((time.time() - t0) / 3600, 3)
     logs = [h for h in history if "train_tokens_per_sec" in h]
     if a.benchmark:

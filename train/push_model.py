@@ -11,6 +11,9 @@ results/report_tables.md, so its numbers are the ones in the report. Review READ
 import argparse
 import json
 import os
+from pathlib import Path
+
+from train.run_state import require_export
 
 CARD = """---
 language: [ur, en]
@@ -77,6 +80,8 @@ def main():
     p.add_argument("--public", action="store_true")
     p.add_argument("--card-only", action="store_true", help="write README.md, do not upload")
     a = p.parse_args()
+    if not a.card_only:
+        require_export(Path(a.run), a.kind)
     cfg = json.load(open(os.path.join(a.run, "resolved_config.json")))
     summ_path = os.path.join(a.run, f"{a.kind}_summary.json")
     summ = json.load(open(summ_path, encoding="utf-8")) if os.path.exists(summ_path) else {}
@@ -124,8 +129,14 @@ def main():
         return
     from huggingface_hub import HfApi
     api = HfApi()
-    api.create_repo(a.repo, private=not a.public, exist_ok=True)
+    api.create_repo(a.repo, private=True, exist_ok=True)
+    if not a.public and not api.model_info(a.repo).private:
+        raise SystemExit("Destination is already public. Check the repo or explicitly pass --public.")
     api.upload_folder(folder_path=final, repo_id=a.repo, commit_message=f"Upload {a.kind} model")
+    if a.public and api.model_info(a.repo).private:
+        api.update_repo_settings(a.repo, private=False)
+    if api.model_info(a.repo).private != (not a.public):
+        raise SystemExit("Upload completed but Hub visibility does not match the request.")
     print(f"pushed to https://huggingface.co/{a.repo} ({'public' if a.public else 'private'})")
 
 

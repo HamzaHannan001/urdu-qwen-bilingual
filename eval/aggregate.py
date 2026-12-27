@@ -22,8 +22,8 @@ import re
 from collections import defaultdict
 
 from data_prep.common import read_jsonl, write_json
+from eval.judge import CRITERIA, check_judges, current_scores, write_worksheet
 
-CRITERIA = ["correctness", "fluency", "instruction_following", "language_consistency"]
 SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2"]  # fixed order
 TEXT, TEXT2, GRID = "#191919", "#666666", "#e5e5e5"
 CELLS = ["qa-en", "qa-ur", "summarization-en", "summarization-ur", "translation-en", "translation-ur"]
@@ -50,16 +50,10 @@ def md_table(header, rows):
     return "\n".join(out)
 
 
-def load_pointwise(path):
-    if not os.path.exists(path):
-        return {}
-    latest = {}
-    for r in read_jsonl(path):
-        latest[r["key"]] = r
+def load_pointwise(path, gens_dir=None):
     by_model = defaultdict(dict)
-    for r in latest.values():
-        if "error" not in r["result"]:
-            by_model[r["model"]][r["id"]] = r
+    for row in current_scores(path, gens_dir):
+        by_model[row["model"]][row["id"]] = row
     return by_model
 
 
@@ -83,8 +77,9 @@ def ppl_section(res_dir, models):
     order = [m for m in models if m in files] + sorted(m for m in files if m not in models)
     rows = [[m] + [f"{files[m][d]['ppl']:.2f} / {files[m][d]['bpb']:.3f}" if d in files[m] else "–" for d in datasets]
             for m in order]
+    contexts = sorted({r[d]["context"] for r in files.values() for d in datasets if d in r})
     txt = ("## Perplexity (PPL / bits per byte, lower is better)\n\n"
-           f"Strided window {next(iter(next(iter(files.values())).values()))['context']} tokens. "
+           f"Strided window sizes in tokens — {', '.join(map(str, contexts))}. "
            "PPL is comparable across models (shared Qwen tokenizer); bpb is tokenizer-independent.\n\n"
            + md_table(["model"] + datasets, rows))
     return txt, files
@@ -186,38 +181,44 @@ def judge_section(point, models, fig_dir):
     return txt, stats
 
 
-def pairwise_section(path):
-    if not os.path.exists(path):
-        return "", {}
-    latest = {}
-    for r in read_jsonl(path):
-        latest[r["key"]] = r
-    by_pair = defaultdict(lambda: defaultdict(list))
-    for r in latest.values():
-        if "error" not in r["result"]:
-            by_pair[r["pair"]][r["id"]].append(r["result"]["winner_model"])
+def pairwise_section(path, gens_dir=None, expected=None):
+    expected = expected or {}
+    by_pair = defaultdict(lambda: defaultdict(dict))
+    for r in current_scores(path, gens_dir):
+        by_pair[r["pair"]][r["id"]][r["order"]] = r["result"]["winner_model"]
+    if not by_pair:
+        return "## Pairwise preference\n\nNo current pairwise scores available.", {}
     rows, out = [], {}
     for pair, items in sorted(by_pair.items()):
         m1, m2 = pair.split(":")
-        pts = [1.0 if w == m1 else 0.5 if w == "tie" else 0.0 for ws in items.values() for w in ws]
-        cons = [ws[0] for ws in items.values() if len(ws) == 2 and ws[0] == ws[1]]
-        flips = sum(1 for ws in items.values() if len(ws) == 2 and ws[0] != ws[1])
+        complete = [orders for orders in items.values() if orders.keys() == {"12", "21"}]
+        n = len(complete)
+        incomplete = max(len(items), expected.get(m1, 0), expected.get(m2, 0)) - n
+        # Bootstrap independent prompts, keeping the two presentations together.
+        value = {m1: 1.0, "tie": 0.5, m2: 0.0}
+        pts = [(value[r["12"]] + value[r["21"]]) / 2 for r in complete]
+        cons = [r["12"] for r in complete if r["12"] == r["21"]]
+        flips = n - len(cons)
         m, lo, hi = bootstrap_ci(pts)
         out[pair] = {"win_rate": m, "ci": [lo, hi], "consistent_wins": cons.count(m1),
                      "consistent_losses": cons.count(m2), "consistent_ties": cons.count("tie"),
-                     "order_flips": flips, "prompts": len(items)}
-        rows.append([f"{m1} vs {m2}", len(items), f"{m:.2f} [{lo:.2f}, {hi:.2f}]", cons.count(m1),
-                     cons.count(m2), cons.count("tie"), flips])
-    txt = ("## Pairwise preference (judge sees both orders)\n\n"
-           + md_table(["comparison", "prompts", "win rate of first (tie = 0.5)", "consistent wins",
+                     "order_flips": flips, "prompts": n, "incomplete": incomplete}
+        rate = f"{m:.2f} [{lo:.2f}, {hi:.2f}]" if n else "–"
+        rows.append([f"{m1} vs {m2}", n, incomplete, rate, cons.count(m1), cons.count(m2), cons.count("tie"), flips])
+    txt = ("## Pairwise preference (complete prompts only)\n\n"
+           + md_table(["comparison", "prompts", "incomplete", "win rate of first (tie = 0.5)", "consistent wins",
                        "consistent losses", "consistent ties", "order-dependent"], rows) + "\n")
     return txt, out
 
 
 def rq2_section(point, auto, ppl, a_name, b_name, ur_key):
-    if a_name not in point or b_name not in point:
-        return "", {}
-    ids = sorted(set(point[a_name]) & set(point[b_name]))
+    left, right = point.get(a_name, {}), point.get(b_name, {})
+    ids = sorted(left.keys() & right.keys())
+    expected = max(len(left.keys() | right.keys()),
+                   *(auto.get(name, {}).get("overall", {}).get("n", 0) for name in (a_name, b_name)))
+    title = f"## RQ2: CPT→SFT ({a_name}) vs. direct SFT ({b_name})"
+    if not ids:
+        return f"{title}\n\nNo matched judge scores available.\n", {"n": 0, "expected": expected}
     diffs = [point[a_name][i]["result"]["overall"] - point[b_name][i]["result"]["overall"] for i in ids]
     m, lo, hi = bootstrap_ci(diffs, n=5000, seed=1)
     rng = random.Random(2)
@@ -228,13 +229,13 @@ def rq2_section(point, auto, ppl, a_name, b_name, ur_key):
         p_w = float(wilcoxon(diffs, zero_method="zsplit").pvalue) if any(diffs) else 1.0
     except Exception:
         p_w = None
-    res = {"n": len(ids), "mean_diff": m, "ci": [lo, hi], "p_bootstrap": p_boot, "p_wilcoxon": p_w}
+    res = {"n": len(ids), "expected": expected, "mean_diff": m, "ci": [lo, hi], "p_bootstrap": p_boot, "p_wilcoxon": p_w}
     per_lang = {}
     for lang in ("ur", "en"):
         d = [x for x, i in zip(diffs, ids) if point[a_name][i]["expected_lang"] == lang]
         per_lang[lang] = bootstrap_ci(d, seed=3)
     res["by_lang"] = per_lang
-    lines = [f"## RQ2: CPT→SFT ({a_name}) vs. direct SFT ({b_name})", "",
+    lines = [title, "",
              f"Paired over {len(ids)} prompts, judge overall score difference ({a_name} − {b_name}):", "",
              f"- mean difference **{m:+.2f}** (95% CI [{lo:+.2f}, {hi:+.2f}]), paired-bootstrap p = {p_boot:.3f}"
              + (f", Wilcoxon p = {p_w:.3f}" if p_w is not None else ""),
@@ -248,10 +249,17 @@ def rq2_section(point, auto, ppl, a_name, b_name, ur_key):
                       o.get("corpus_chrf", {}).get("to_en", "–"), o.get("corpus_chrf", {}).get("to_ur", "–"),
                       f"{o.get('by_cell', {}).get('summarization-ur', {}).get('rougeL', float('nan')):.3f}",
                       f"{u:.2f}" if u else "–"])
+    if len(ids) < expected:
+        conclusion = f"Partial coverage ({len(ids)} of {expected} prompts). Defer conclusions until scoring finishes."
+    elif len(ids) < 2:
+        conclusion = "One paired score is insufficient for a significance claim."
+    elif p_boot < 0.05 and (lo > 0 or hi < 0):
+        winner = "CPT→SFT" if lo > 0 else "direct SFT"
+        conclusion = f"The paired judge scores favor {winner} at n = {len(ids)}."
+    else:
+        conclusion = f"The paired bootstrap found no significant difference at n = {len(ids)}."
     lines += ["", md_table(["model", "language match", "chrF++ Ur→En", "chrF++ En→Ur", "ROUGE-L (ur summ.)",
-                            f"Urdu PPL ({ur_key})"], extra),
-              "", "Conclusion rule: CPT helps if the CI of the mean difference excludes 0 (and p < 0.05); "
-                  "otherwise report no significant difference at n = 60."]
+                            f"Urdu PPL ({ur_key})"], extra), "", conclusion]
     return "\n".join(lines) + "\n", res
 
 
@@ -301,7 +309,7 @@ def failure_candidates(res_dir, point, models, compare, per_cat):
                 cats[cat].append((m, pid, f"correctness {j['correctness']}"))
             if r["expected_lang"] == "ur" and ARABIC_VARIANTS.search(r["response"]):
                 cats["script errors (Arabic letter variants / digits)"].append((m, pid, ""))
-    if compare and all(c in point for c in compare):
+    if compare and all(c in point and c in gens for c in compare):
         a, b = compare
         for pid, ra in point[a].items():
             rb = point[b].get(pid)
@@ -324,8 +332,7 @@ def failure_candidates(res_dir, point, models, compare, per_cat):
                 lines += ["**Judge:** " + jr, ""]
             lines += ["**Why (annotate):** ______", ""]
     path = os.path.join(res_dir, "failure_candidates.md")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("\n".join(lines))
+    write_worksheet(path, lines)
     return {k: len(v) for k, v in cats.items()}
 
 
@@ -346,11 +353,18 @@ def main():
 
     auto_path = os.path.join(a.results, "auto_metrics.json")
     auto = json.load(open(auto_path, encoding="utf-8")) if os.path.exists(auto_path) else {}
-    point = load_pointwise(os.path.join(a.results, "judge", "pointwise.jsonl"))
+    judge_dir = os.path.join(a.results, "judge")
+    gens_dir = os.path.join(a.results, "generations")
+    check_judges(judge_dir)
+    point = load_pointwise(os.path.join(judge_dir, "pointwise.jsonl"), gens_dir)
+    expected = {name: info["overall"]["n"] for name, info in auto.items()}
+    missing = [name for name in a.models if not point.get(name) or len(point[name]) < expected.get(name, 0)]
     ppl_txt, ppl = ppl_section(a.results, a.models)
     rq1_txt = rq1_section(ppl, a.rq1_models, a.rq1_base, a.ur_ppl, a.en_ppl, fig_dir) if a.rq1_models else ""
     judge_txt, judge_stats = judge_section(point, a.models, fig_dir)
-    pair_txt, pair_stats = pairwise_section(os.path.join(a.results, "judge", "pairwise.jsonl"))
+    if missing:
+        judge_txt = "Partial pointwise coverage for " + ", ".join(missing) + ".\n\n" + judge_txt
+    pair_txt, pair_stats = pairwise_section(os.path.join(judge_dir, "pairwise.jsonl"), gens_dir, expected)
     rq2_txt, rq2 = rq2_section(point, auto, ppl, a.rq2[0], a.rq2[1], a.ur_ppl)
     fails = failure_candidates(a.results, point, a.models, a.rq2, a.failures_per_category)
 
@@ -360,7 +374,7 @@ def main():
         f.write("\n\n".join(x for x in parts if x))
     write_json(os.path.join(a.results, "summary.json"),
                {"judge": judge_stats, "pairwise": pair_stats, "rq2": rq2, "failure_counts": fails})
-    print(f"wrote {a.results}/report_tables.md, failure_candidates.md ({sum(fails.values())} flags), figs/")
+    print(f"wrote {a.results}/report_tables.md ({sum(fails.values())} flags), figs/")
 
 
 if __name__ == "__main__":

@@ -13,9 +13,11 @@ import argparse
 import json
 import os
 import time
+from pathlib import Path
 
 import torch
 
+from artifacts import file_digest, model_files
 from data_prep.common import SYSTEM_PROMPT, read_jsonl, write_jsonl
 from eval.models import load, parse_specs
 from train import device
@@ -74,6 +76,14 @@ def generate_all(model, tok, rows, mode, max_new_tokens, batch_size, repetition_
     return out
 
 
+def reusable_output(path: Path, metadata: Path, settings: dict) -> bool:
+    """A row count alone cannot distinguish two different frozen prompts or models."""
+    if not path.exists() or not metadata.exists():
+        return False
+    saved = json.loads(metadata.read_text(encoding="utf-8"))
+    return saved == {**settings, "output_digest": file_digest(path)}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--model", action="append", required=True, metavar="NAME=PATH")
@@ -90,8 +100,13 @@ def main():
     if a.limit:
         rows = rows[:a.limit]
     for name, path in parse_specs(a.model).items():
-        out_path = os.path.join(a.out, f"{name}.jsonl")
-        if os.path.exists(out_path) and not a.overwrite and sum(1 for _ in read_jsonl(out_path)) == len(rows):
+        out_path = Path(a.out, f"{name}.jsonl")
+        metadata = Path(a.out, f"{name}.meta.json")
+        settings = {"model": path, "model_files": model_files(path), "prompts": file_digest(a.prompts),
+                    "mode": a.mode, "limit": a.limit, "max_new_tokens": a.max_new_tokens,
+                    "repetition_penalty": a.repetition_penalty, "decoding": "greedy",
+                    "template": SYSTEM_PROMPT if a.mode == "chat" else fewshot_prompt("")}
+        if not a.overwrite and reusable_output(out_path, metadata, settings):
             print(f"{name}: done already")
             continue
         model, tok = load(path, padding_side="left")
@@ -104,9 +119,8 @@ def main():
                                for r, g in zip(rows, gens)))
         hit = sum(g["hit_max"] for g in gens)
         print(f"{name}: {len(rows)} responses in {time.time() - t0:.0f}s ({hit} hit max_new_tokens) -> {out_path}")
-        with open(os.path.join(a.out, f"{name}.meta.json"), "w") as f:
-            json.dump({"model": path, "mode": a.mode, "max_new_tokens": a.max_new_tokens,
-                       "repetition_penalty": a.repetition_penalty, "decoding": "greedy"}, f, indent=2)
+        metadata.write_text(json.dumps({**settings, "output_digest": file_digest(out_path)}, indent=2),
+                            encoding="utf-8")
         del model
         device.empty_cache()
 

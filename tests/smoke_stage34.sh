@@ -31,7 +31,7 @@ step "perplexity"
      --model "sft-on-cpt=$T/runs/tiny-sft-cpt/final" --model "sft-on-base=$T/runs/tiny-sft-base/final" \
      --dataset "ur=$T/a1/test.txt" --dataset "en_fineweb=$T/data/english/heldout.jsonl.gz" --dataset en_wikitext=hf:wikitext \
      --max-tokens 6000 --batch-size 1 --out "$R/ppl"   # batch 1: CPU RAM
-"$PY" -m eval.perplexity --model "base=$T/tiny-qwen" --dataset "ur=$T/a1/test.txt" --out "$R/ppl"   # resumable: skips
+"$PY" -m eval.perplexity --model "base=$T/tiny-qwen" --dataset "ur=$T/a1/test.txt" --max-tokens 6000 --out "$R/ppl"   # resumable: skips
 
 step "generation (chat + few-shot)"
 GEN=(--prompts "$T/eval/prompts.jsonl" --out "$R/generations" --max-new-tokens 12 --batch-size 8)

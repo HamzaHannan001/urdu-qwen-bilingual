@@ -7,6 +7,7 @@ copies, each with a few words changed.
 import argparse
 import os
 import random
+from itertools import islice
 
 from data_prep import sources
 from data_prep.common import EOT
@@ -28,8 +29,8 @@ def main():
     p.add_argument("--train", type=int, default=2000)
     a = p.parse_args()
     rng = random.Random(0)
-    docs = [normalize(r["title"] + "\n" + r["text"]) for r in sources.xlsum("urdu", "train")
-            if 150 <= len(r["text"].split()) <= 600][: a.train + 200]
+    articles = (r for r in sources.xlsum("urdu", "train") if 150 <= len(r["text"].split()) <= 600)
+    docs = [normalize(r["title"] + "\n" + r["text"]) for r in islice(articles, a.train + 200)]
     test, val, train = docs[:100], docs[100:200], docs[200:]
     train += [perturb(rng.choice(train), rng) for _ in range(N_DUP)]
     train += [perturb(test[i], rng) for i in range(N_LEAK)]

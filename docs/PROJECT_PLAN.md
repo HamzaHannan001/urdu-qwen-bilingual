@@ -11,14 +11,14 @@
 
 ## 0. What Assignment 1 already gives us (from `submission/`)
 
-**Assignment 1 data (Google Drive):** https://drive.google.com/drive/folders/1t7yA6X2kbKrWQQKJ1jt-8OS-pPrxtR2T. It holds `train_data/` (`train.txt`, `val.txt`, `test.txt`). Download it to the Mac (for example `~/llm-project/train_data/`) and pass the folder to `run.py --a1`.
+**Assignment 1 data (Google Drive):** https://drive.google.com/drive/folders/1t7yA6X2kbKrWQQKJ1jt-8OS-pPrxtR2T. It holds `train_data/` (`train.txt`, `val.txt`, `test.txt`). Run `python3.12 run.py download-a1-corpus` to verify the three splits under `work/train_data/`. Stage 1 uses that directory by default.
 
 ### 0.1 Compute and how the code uses it
 - **Machine:** Mac Studio, Apple M1 Max, 32 GB unified memory, about 150 GB free. The code is hardware-agnostic: the same commands run on CUDA, Apple MPS or CPU.
 - **One entry point:** `run.py` (standard library only) creates `.venv`, installs the right PyTorch build, and runs stages 1–4, calibration and the demo. Re-running a command skips finished steps and resumes training from the last checkpoint.
 - **Device layer (`train/device.py`):** hardware keys in the configs are `auto`. On the M1 Max they resolve to fp32 training (M1 has no fast bf16, and MPS mixed precision is fragile), plain AdamW (no CUDA, so no 8-bit Adam), no dataloader workers, and `PYTORCH_ENABLE_MPS_FALLBACK=1`. Inference (perplexity, generation, demo) runs in fp16 on the GPU. Finals are saved in bf16.
 - **Calibration (`train/calibrate.py`):** before the first CPT run, short benchmarks at increasing per-device batch sizes pick the fastest that fits and save it to `work/hw_profile.json`. The global batch never changes; gradient accumulation absorbs the per-device batch.
-- **MLX engine (`train/cpt_mlx.py`):** a CPT implementation on Apple's MLX framework with the same inputs and outputs as `train/cpt.py`. Calibration benchmarks it too and selects it only if it is at least 1.5× faster than PyTorch; a failed MLX run is retried with PyTorch. It must be verified on the Mac before its results are used (tracker).
+- **MLX engine (`train/cpt_mlx.py`):** a CPT implementation on Apple's MLX framework with the same inputs and outputs as `train/cpt.py`. Calibration defaults to PyTorch. With `--engine auto`, MLX must be at least 1.5× faster for selection. It must be verified on the Mac before its results are used (tracker).
 - **Throughput and time:** expect roughly 1–2 k tok/s for full fine-tuning in fp32 with PyTorch on MPS (calibration gives the real number). The budgets train about 65 M tokens in total, so about **12–20 hours**; run overnight with `caffeinate -dims`. If calibration measures under 1 k tok/s, switch to LoRA (`--lora`, all runs) or cut the main CPT to 20 M tokens.
 - **Storage:** about 1 GB for the A1 corpus, a few GB for English replay, mixtures and SFT data, about 5 GB of Hugging Face cache, and about 6 GB for the one live checkpoint (deleted after the final save). Under 40 GB in total.
 
@@ -34,7 +34,7 @@ These are sized to the single Mac (about 12–20 hours of training). They are en
 
 | Asset (A1) | Where | Reuse in project |
 |---|---|---|
-| Cleaned Urdu corpus: 655.57 MB, 237,344 docs, 78.06 M words. Sources: Wikipedia, Wikisource, Urdu News 1M, CC-100 | [Drive `train_data/`](https://drive.google.com/drive/folders/1t7yA6X2kbKrWQQKJ1jt-8OS-pPrxtR2T): `train.txt`, `val.txt`, `test.txt` | **This is the CPT Urdu corpus.** It already has HTML stripped, mojibake repaired, NFC normalization, an Urdu letter-variant fold, a language filter, exact deduplication and repeated-line removal |
+| Cleaned Urdu corpus: 658.89 MB on disk including separators, 237,344 docs, 78.06 M words. Sources: Wikipedia, Wikisource, Urdu News 1M, CC-100 | [Drive `train_data/`](https://drive.google.com/drive/folders/1t7yA6X2kbKrWQQKJ1jt-8OS-pPrxtR2T): `train.txt`, `val.txt`, `test.txt` | **This is the CPT Urdu corpus.** It already has HTML stripped, mojibake repaired, NFC normalization, an Urdu letter-variant fold, a language filter, exact deduplication and repeated-line removal |
 | Document-level 98/1/1 split (seed 417), docs separated by `<\|endoftext\|>` | same | `val.txt` is the CPT validation set (loss curves). **`test.txt` is the held-out Urdu PPL set.** Never train on it |
 | `normalize.py` (NFC, ی/ک/ہ folding, ASCII digits, keeps ZWNJ) | `Code/normalize.py` | Use the same normalization on SFT Urdu data, eval prompts and **demo input**, so the model sees text in the form it was trained on |
 | `clean_corpus.py` (mojibake fix, Urdu-hint filter, contact/PII regex, boilerplate regex, dedup) | `Code/clean_corpus.py` | Reuse its filters on the SFT Urdu data and on the English replay data |
@@ -65,7 +65,7 @@ These are sized to the single Mac (about 12–20 hours of training). They are en
 - **Source:** `HuggingFaceFW/fineweb-edu` (`sample-10BT`, streamed) as the main source, optionally mixed with `wikimedia/wikipedia` `20231101.en`.
 - Take only as many tokens as the target ratio needs. The 30 M-token main run at 75:25 needs 7.5 M English tokens; 12 M are fetched so every mixture draws from the same pool.
 - Apply light cleaning: length ≥ 200 chars, the contact/PII regex and exact deduplication.
-- **Held-out English PPL set:** 2,000 FineWeb-edu documents from a disjoint shard. Add the `wikitext-103` test split for comparability.
+- **Held-out English PPL set:** 2,000 FineWeb-Edu documents in a separate ID hash bucket, disjoint from replay and the 2,000 validation documents. Add the `wikitext-103` test split for comparability.
 
 ### 1.3 Mixture builder (`build_mixture.py`)
 - **Inputs:** `--urdu-ratio {0.5,0.75,0.9,1.0}` and `--total-tokens N` (30 M main, 5 M ablations).
@@ -111,7 +111,7 @@ Processing steps:
 - **Output:** checkpoint `cpt-u75`, LoRA-merged if applicable, pushed to the Hub as `<org>/qwen2.5-0.5b-urdu-cpt`.
 
 ### 2.2 Calibration before training
-`run.py stage2` runs `train.calibrate` once: about ten optimizer steps per per-device batch size (and for the MLX engine), each in its own process. The fastest setting goes to `work/hw_profile.json`, and every training run reads it. The measured tokens/s also projects the run time; if the 30 M-token run would exceed about 8 hours, switch to `--lora` or reduce the budget before starting. Runs resume from the newest checkpoint, so a sleep or restart costs at most `save_steps`.
+`run.py stage2` runs `train.calibrate` once: about ten optimizer steps per per-device batch size (also MLX when requested), each in its own process. The fastest setting goes to `work/hw_profile.json`, and every training run reads it. The measured tokens/s also projects the run time; if the 30 M-token run would exceed about 8 hours, switch to `--lora` or reduce the budget before starting. Runs resume from the newest checkpoint, so a sleep or restart costs at most `save_steps`.
 
 ---
 
@@ -148,7 +148,7 @@ Processing steps:
 FLORES+ is gated on Hugging Face: accept its terms before Stage 1. Without access, `build_eval_prompts` falls back to OPUS-100, which is mostly Quran translation and should be avoided for the final eval set.
 
 - Generation settings, identical for all models: chat template applied (none for the raw base model, which gets a few-shot prompt instead), greedy decoding, `max_new_tokens=512`, `repetition_penalty=1.1`.
-- **Judge:** one fixed model for every run: Gemini `gemini-2.5-flash` (free tier, 8 requests/min). `eval/judge.py` also supports Groq, OpenAI and Anthropic (`claude-opus-5-5`); `run.py` uses the first key it finds, so set only the intended one. Replies are constrained to a JSON schema at temperature 0; the fixed model, rubric and schema, plus a per-response cache, keep scores reproducible. About 540 calls.
+- **Judge.** Use OpenAI GPT-6.2 Sol with medium reasoning effort, strict JSON and the same rubric for every model. Batch the 300 pointwise and 240 pairwise judgments. Keep cumulative evaluation spending within USD 15, including pilots and retries.
   - Rubric, each criterion scored 1–10: **correctness/faithfulness**, **fluency** in the target language, **instruction following** and **language consistency** (a reply in Urdu to an Urdu prompt scores full marks; a code-switched or English reply is penalized).
   - The judge returns JSON with scores and a one-line rationale.
   - Bias controls: the model identity is hidden, the order is randomized, and the judge also does a pairwise comparison of the final model against Instruct with both orderings.
@@ -237,7 +237,7 @@ urdu-qwen-bilingual/
 **Risks and mitigations**
 - **Compute limits.** One Mac Studio, no CUDA. Budgets are sized to it (§0.2); long jobs run overnight with `caffeinate`, rely on checkpoint resume, and switch to LoRA (all runs) if calibration is slow.
 - **MPS gaps.** An op without an MPS kernel would stop training; `PYTORCH_ENABLE_MPS_FALLBACK=1` (set by the code) runs it on the CPU. Run the smoke tests on the Mac before the real runs.
-- **MLX engine unverified.** It is used only if calibration selects it, and a failed run falls back to PyTorch. Check its loss curves against a short PyTorch run before relying on it.
+- **MLX engine unverified.** PyTorch is the default. Preserve existing MLX runs on failure and keep every RQ1 run on the same engine. Check its loss curves against a short PyTorch run before relying on it.
 - **Urdu SFT data quality.** This is mostly machine-translated data. Filter hard, keep the Aya human-written portion and favour quality over size.
 - **Judge bias toward English or longer answers.** Hide model identity, randomize order, run pairwise comparisons in both orderings and spot-check by hand.
 - **English forgetting larger than expected.** Raise the replay to 30% for the final model and justify it with the RQ1 curve.
@@ -265,6 +265,6 @@ urdu-qwen-bilingual/
 
 ## 8. Decisions to confirm before week 1
 1. ~~**Compute.**~~ Decided: Mac Studio M1 Max (32 GB), full fine-tuning at the §0.2 budgets.
-2. ~~**Judge model.**~~ Decided: Gemini `gemini-2.5-flash` (free tier); about 600–1,000 calls, rate-limited to 8/min.
+2. **Judge model.** GPT-6.2 Sol via Batch API, 540 judgments (§4.2).
 3. **Course deadline**, to pin the week numbers above to real dates.
 4. HF organization or username for the Hub repos and Space.

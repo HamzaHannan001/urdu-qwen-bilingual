@@ -2,8 +2,9 @@
 """Run the whole project on this machine: setup, data, CPT, SFT, evaluation, demo.
 
     python run.py setup                      # once: .venv, PyTorch for this hardware, packages, device check
-    python run.py all --a1 ~/data/train_data # every stage in order
-    python run.py stage1 --a1 ~/data/train_data
+    python run.py download-a1-corpus         # verified text splits in work/train_data
+    python run.py all                        # every stage in order
+    python run.py stage1                     # or use --a1 <existing folder>
     python run.py calibrate                  # measure speed, save work/hw_profile.json (stage2 runs it if missing)
     python run.py stage2 | stage3 | stage4
     python run.py demo
@@ -30,6 +31,13 @@ import shutil
 import subprocess
 import sys
 import time
+from pathlib import Path
+
+from artifacts import file_digest, model_files
+from data_prep.download_a1 import download_corpus
+from data_prep.prompts import load_prompts, translation_source
+from eval.credentials import KEY_NAMES, judge_keys
+from eval.openai_batch import PENDING
 
 REPO = os.path.dirname(os.path.abspath(__file__))
 IS_WIN = os.name == "nt"
@@ -53,7 +61,7 @@ class Pipeline:
         self.venv = os.path.join(REPO, ".venv")
         self.py = os.path.join(self.venv, "Scripts", "python.exe") if IS_WIN else os.path.join(self.venv, "bin", "python")
         self.env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8", TOKENIZERS_PARALLELISM="false",
-                        HF_HOME=os.environ.get("HF_HOME", os.path.join(self.root, "hf_cache")),
+                        HF_HOME=os.environ.get("HF_HOME", os.path.join(REPO, "work", "hf_cache")),
                         HF_HUB_DISABLE_SYMLINKS_WARNING="1", PYTORCH_ENABLE_MPS_FALLBACK="1")
 
     # ---- helpers ---------------------------------------------------------------------------------
@@ -63,17 +71,21 @@ class Pipeline:
 
     def run(self, *args, check=True):
         """Run `python <args>` inside the venv. Returns True on success."""
-        cmd = [self.py, *map(str, args)]
-        if self.a.dry_run:
-            print("  " + " ".join(f'"{c}"' if " " in c else c for c in ["python", *map(str, args)]))
-            return True
-        env = dict(self.env)
-        if os.path.exists(self.profile):
-            env["HW_PROFILE"] = self.profile
-        rc = subprocess.call(cmd, cwd=REPO, env=env)
+        rc = self.run_status(*args)
         if rc != 0 and check:
             sys.exit(f"FAILED (exit {rc}): python {' '.join(map(str, args))}")
         return rc == 0
+
+    def run_status(self, *args):
+        cmd = [self.py, *map(str, args)]
+        if self.a.dry_run:
+            print("  " + " ".join(f'"{c}"' if " " in c else c for c in ["python", *map(str, args)]))
+            return 0
+        env = dict(self.env)
+        env.pop("HW_PROFILE", None)
+        if not self.a.no_calibrate and os.path.exists(self.profile):
+            env["HW_PROFILE"] = self.profile
+        return subprocess.call(cmd, cwd=REPO, env=env)
 
     def done(self, path, what):
         if not self.a.dry_run and os.path.exists(path):
@@ -93,13 +105,17 @@ class Pipeline:
         if sys.version_info < (3, 10):
             sys.exit("Python 3.10+ is required (3.12 recommended).")
         self.step("virtual environment")
-        if not os.path.exists(self.py):
+        if not self.a.dry_run and not os.path.exists(self.py):
             subprocess.check_call([sys.executable, "-m", "venv", self.venv])
         self.run("-m", "pip", "install", "-q", "--upgrade", "pip")
 
         self.step("PyTorch for this machine")
         has_nvidia = shutil.which("nvidia-smi") is not None
-        if IS_MAC:
+        lock = self.p(REPO, "requirements-lock.txt")
+        pinned = IS_MAC and os.path.exists(lock)
+        if pinned:
+            print("Using the locked Mac environment")
+        elif IS_MAC:
             self.run("-m", "pip", "install", "-q", "torch")
         elif has_nvidia:
             ok = any(self.run("-m", "pip", "install", "-q", "torch", "--index-url",
@@ -110,51 +126,90 @@ class Pipeline:
             self.run("-m", "pip", "install", "-q", "torch", "--index-url", "https://download.pytorch.org/whl/cpu")
 
         self.step("project packages")
-        lock = self.p(REPO, "requirements-lock.txt")   # exact versions frozen on the project Mac
-        if IS_MAC and os.path.exists(lock):
+        if pinned:
             print("installing the pinned versions from requirements-lock.txt")
             self.run("-m", "pip", "install", "-q", "-r", lock)
         else:
             self.run("-m", "pip", "install", "-q", "-r", self.p(REPO, "requirements.txt"))
-        if IS_MAC and platform.machine() == "arm64":
+        if not pinned and IS_MAC and platform.machine() == "arm64":
             if not self.run("-m", "pip", "install", "-q", "mlx", "mlx-lm", check=False):
                 print("note: MLX not installed; calibration will compare PyTorch settings only")
         if has_nvidia and not self.run("-m", "pip", "install", "-q", "bitsandbytes", check=False):
             print("note: bitsandbytes not installed; 8-bit AdamW unavailable")
 
+        self.run("-m", "pip", "check")
         self.step("device check")
         self.run("-m", "train.device")
-        print("\nSetup done. Next:\n"
-              "  1. Hugging Face login (FLORES+ is gated; accept its terms first):  "
-              f"{self.p(self.venv, 'Scripts' if IS_WIN else 'bin', 'hf')} auth login\n"
-              "  2. Judge key, e.g.  export GEMINI_API_KEY=<key>   (Windows: $env:GEMINI_API_KEY=\"<key>\")\n"
-              "  3. python run.py all --a1 <folder with train.txt, val.txt, test.txt>")
+        if not self.a.dry_run:
+            print("Setup done. Use python run.py hf-login before accessing gated datasets.")
+
+    def hf_login(self):
+        """Authenticate the same HF_HOME that the pipeline uses, independent of --root."""
+        hf = Path(self.py).with_name("hf.exe" if IS_WIN else "hf")
+        for action in ("login", "whoami"):
+            if self.a.dry_run:
+                print(hf, "auth", action)
+            else:
+                subprocess.run([hf, "auth", action], cwd=REPO, env=self.env, check=True)
 
     def check(self):
         self.run("-m", "train.device")
-        if os.path.exists(self.profile):
+        if not self.a.no_calibrate and os.path.exists(self.profile):
             print("\ncalibrated profile:", self.profile)
             print(open(self.profile).read())
         else:
             print("\nno calibrated profile yet (python run.py calibrate)")
 
     # ---- stage 1: data ---------------------------------------------------------------------------
+    def bind_data(self, a1: Path, prompts: Path) -> None:
+        """Keep resumable preprocessing tied to its original input files."""
+        inputs = [a1 / f"{split}.txt" for split in ("train", "val", "test")]
+        inputs += [prompts, Path(__file__).parent / "configs/sft_sources.yaml"]
+        manifest = Path(self.root, "data_inputs.json")
+        current = {"schema": "1"}
+        for path in inputs:
+            current[path.name] = file_digest(path)
+        if manifest.exists():
+            if json.loads(manifest.read_text()) != current:
+                raise SystemExit("Stage 1 inputs changed. Use a fresh --root.")
+        else:
+            if Path(self.data).exists() and any(Path(self.data).iterdir()):
+                raise SystemExit("Unverified legacy data. Use a fresh --root to rebuild stage1.")
+            manifest.parent.mkdir(parents=True, exist_ok=True)
+            manifest.write_text(json.dumps(current, indent=2))
+        # A failed repeat of Stage 1 must invalidate any previous successful check.
+        Path(self.root, "stage1.ok").unlink(missing_ok=True)
+
+    def require_data(self) -> None:
+        if self.a.dry_run:
+            return
+        self.need(self.p(self.root, "stage1.ok"), "run stage1 and pass all data checks first")
+        frozen = Path(self.root, "eval/prompts.jsonl")
+        current = Path(REPO, "eval/prompts.jsonl")
+        if not frozen.exists() or not current.exists() or frozen.read_bytes() != current.read_bytes():
+            raise SystemExit("Frozen prompts differ from stage1. Restore the snapshot or use a fresh --root.")
+
+    def a1_dir(self) -> Path:
+        return Path(self.a.a1).expanduser().absolute() if self.a.a1 else Path(self.root, "train_data")
+
     def stage1(self):
-        a1 = os.path.abspath(os.path.expanduser(self.a.a1 or ""))
-        if not self.a.a1:
-            sys.exit("Pass --a1 <folder with the Assignment 1 train.txt, val.txt, test.txt>.")
-        for s in ("train", "val", "test"):
-            self.need(self.p(a1, f"{s}.txt"), "the A1 train_data folder must contain train.txt, val.txt and test.txt")
+        a1 = self.a1_dir()
+        for split in ("train", "val", "test"):
+            self.need(a1 / f"{split}.txt", "run download-a1-corpus or pass --a1 <existing folder>")
         d = self.data
 
         self.step("1/7 frozen evaluation prompts")
-        if not self.done(self.p(REPO, "eval", "prompts.jsonl"), "eval prompts"):
-            if not self.run("-m", "data_prep.build_eval_prompts", check=False):
-                print("FLORES+ not available (not logged in, or terms not accepted): using OPUS-100 for translation")
-                self.run("-m", "data_prep.build_eval_prompts", "--translation-source", "opus")
+        prompts = Path(REPO, "eval/prompts.jsonl")
+        if not self.done(prompts, "eval prompts"):
+            self.run("-m", "data_prep.build_eval_prompts", "--translation-source", self.a.translation_source)
+        if not self.a.dry_run:
+            if translation_source(load_prompts(prompts)) != self.a.translation_source:
+                raise SystemExit("Frozen prompts disagree with --translation-source. Check the intended snapshot.")
+            self.bind_data(a1, prompts)
         self.step("2/7 Qwen tokenizer fertility")
         if not self.done(self.p(d, "reports", "fertility.json"), "fertility"):
-            os.makedirs(self.p(d, "reports"), exist_ok=True)
+            if not self.a.dry_run:
+                os.makedirs(self.p(d, "reports"), exist_ok=True)
             self.run("-m", "data_prep.measure_fertility", "--input", self.p(a1, "test.txt"),
                      "--train-file", self.p(a1, "train.txt"), "--output", self.p(d, "reports", "fertility.json"))
         self.step("3/7 Urdu corpus: near-dedup, leak removal, decontamination")
@@ -162,7 +217,8 @@ class Pipeline:
             self.run("-m", "data_prep.prepare_urdu", "--a1-dir", a1, "--out", self.p(d, "urdu"))
         self.step("4/7 English replay (FineWeb-Edu, streamed)")
         if not self.done(self.p(d, "english", "fetch_stats.json"), "English replay"):
-            self.run("-m", "data_prep.fetch_english", "--out", self.p(d, "english"), "--target-tokens", ENGLISH_TOKENS)
+            self.run("-m", "data_prep.fetch_english", "--out", self.p(d, "english"), "--target-tokens", ENGLISH_TOKENS,
+                     "--a1-test", self.p(a1, "test.txt"))
         self.step("5/7 validation sets and CPT mixtures")
         if not self.done(self.p(d, "mixtures", "val_en", "dataset_info.json"), "validation sets"):
             self.run("-m", "data_prep.build_mixture", "--data-root", d, "--build-val")
@@ -180,8 +236,9 @@ class Pipeline:
         if not self.a.dry_run:
             os.makedirs(self.p(self.root, "eval"), exist_ok=True)
             shutil.copy(self.p(REPO, "eval", "prompts.jsonl"), self.p(self.root, "eval", "prompts.jsonl"))
-        if not self.run("-m", "pytest", "-q", "tests/test_stage1.py", "--work", self.root, check=False):
-            print("Some data checks failed (see above). Training can continue; review the failures first.")
+        self.run("-m", "pytest", "-q", "tests/test_stage1.py", "--work", self.root)
+        if not self.a.dry_run:
+            Path(self.root, "stage1.ok").touch()
 
     # ---- calibration -----------------------------------------------------------------------------
     def calibrate(self, force=True):
@@ -190,18 +247,23 @@ class Pipeline:
             return
         self.step("calibration: fastest batch size and engine on this machine (~10-20 min)")
         stages = ["cpt"] + (["sft"] if os.path.exists(self.p(self.data, "sft", "train.jsonl")) else [])
-        self.run("-m", "train.calibrate", "--data-root", self.data, "--out", self.profile, "--stages", *stages,
+        engines = ["torch"] if self.a.engine == "torch" or self.a.lora else ["torch", "mlx"]
+        self.run("-m", "train.calibrate", "--data-root", self.data, "--out", self.profile, "--stages", *stages, "--engines", *engines,
                  "--set", f"train_dir=mixtures/{MAIN_MIX}")
 
-    def engine(self):
+    def engine(self) -> str:
         if self.a.lora:
             return "torch"
         if self.a.engine != "auto":
             return self.a.engine
-        try:
-            return json.load(open(self.profile)).get("cpt", {}).get("engine", "torch")
-        except (OSError, ValueError):
+        if self.a.no_calibrate or not os.path.isfile(self.profile):
             return "torch"
+        if self.a.dry_run:
+            return "torch"  # Preview without starting native libraries.
+        return subprocess.check_output(
+            [self.py, "-m", "train.device", "--cpt-engine", self.profile],
+            cwd=REPO, env=self.env, text=True,
+        ).strip()
 
     def cpt(self, config, run_name, overrides):
         """One CPT run with the selected engine; an MLX failure falls back to PyTorch."""
@@ -209,23 +271,28 @@ class Pipeline:
                 "--set", f"run_name={run_name}", *overrides]
         lora = ["method=lora", "learning_rate=2.0e-4", "weight_decay=0.0"] if self.a.lora else []
         if self.engine() == "mlx":
+            failed = Path(self.runs, run_name)
+            existing = failed.exists()
             if self.run("-m", "train.cpt_mlx", *args, check=False):
                 return
-            failed = self.p(self.runs, run_name)
-            if os.path.isdir(failed):
-                shutil.move(failed, f"{failed}-mlx-failed-{int(time.time())}")
-            print(f"MLX run failed; retrying {run_name} with PyTorch (MLX output kept as {run_name}-mlx-failed-*)")
-            fallback = json.load(open(self.profile)).get("cpt", {}).get("torch_fallback", {})
-            if "per_device_batch_size" in fallback:
-                args += [f"per_device_batch_size={fallback['per_device_batch_size']}"]
+            if existing:
+                raise SystemExit(f"MLX failed for existing run {run_name}. Preserving it for diagnosis.")
+            if failed.is_dir():
+                failed.rename(f"{failed}-mlx-failed-{time.time_ns()}")
+            if run_name.startswith("abl-") and run_name != f"abl-u{ABL_RATIOS[0]}":
+                raise SystemExit("MLX failed mid-comparison. Restart all RQ1 runs with one engine in a fresh root.")
+            print(f"MLX run failed; retrying {run_name} and subsequent runs with PyTorch")
+            self.a.engine = "torch"
         self.run("-m", "train.cpt", *args, *lora)
 
     # ---- stage 2: CPT ----------------------------------------------------------------------------
     def stage2(self):
+        self.require_data()
         self.need(self.p(self.data, "mixtures", MAIN_MIX, "mixture_stats.json"), "run stage1 first")
         if not self.a.no_calibrate:
             self.calibrate(force=False)
-        print(f"CPT engine: {self.engine()}")
+        self.a.engine = self.engine()
+        print(f"CPT engine: {self.a.engine}")
         self.step("main CPT run: 75% Urdu, 30M tokens")
         self.cpt("configs/cpt_main.yaml", MAIN_RUN, [f"train_dir=mixtures/{MAIN_MIX}"])
         self.run("-m", "train.plot_curves", self.p(self.runs, MAIN_RUN), "--out", self.p(self.figs, "cpt_main.png"))
@@ -237,6 +304,7 @@ class Pipeline:
 
     # ---- stage 3: SFT ----------------------------------------------------------------------------
     def stage3(self):
+        self.require_data()
         self.need(self.p(self.data, "sft", "train.jsonl"), "run stage1 first")
         cpt_final = self.p(self.runs, MAIN_RUN, "final")
         self.need(self.p(cpt_final, "config.json"), "run stage2 first (main CPT run)")
@@ -251,7 +319,38 @@ class Pipeline:
                  "--out", self.p(self.figs, "sft_curves.png"))
 
     # ---- stage 4: evaluation ---------------------------------------------------------------------
+    def check_comparison(self, question: str, names: list[str]) -> None:
+        """Only the mixture (RQ1) or starting checkpoint (RQ2) should vary."""
+        recipes = []
+        for name in names:
+            path = Path(self.runs, name, "run_inputs.json")
+            self.need(path, f"rebuild {name} with recorded training inputs")
+            recipe = json.loads(path.read_text(encoding="utf-8"))
+            if recipe.get("run_name") != name or not recipe.get("data"):
+                raise SystemExit(f"Missing or inconsistent run identity in {path}")
+            del recipe["run_name"]
+            if question == "RQ1":
+                if recipe.get("train_dir") != f"mixtures/{name.removeprefix('abl-')}_5M":
+                    raise SystemExit(f"Unexpected RQ1 mixture for {name}")
+                del recipe["train_dir"], recipe["data"]["train"]
+            else:
+                if name == "sft-on-cpt":
+                    cpt = Path(self.runs, MAIN_RUN, "final")
+                    if not recipe.get("model_files") or recipe["model_files"] != model_files(cpt):
+                        raise SystemExit(f"RQ2 checkpoint differs from the CPT export at {cpt}.")
+                elif recipe.get("model_name_or_path") != "Qwen/Qwen2.5-0.5B" or recipe.get("model_files"):
+                    raise SystemExit("RQ2 control must start from the original Qwen base model.")
+                del recipe["model_name_or_path"], recipe["model_files"]
+            recipes.append(recipe)
+
+        baseline = recipes[0]
+        for name, recipe in zip(names[1:], recipes[1:]):
+            changed = sorted(k for k in baseline.keys() | recipe.keys() if baseline.get(k) != recipe.get(k))
+            if changed:
+                raise SystemExit(f"Inconsistent {question} settings for {name}: {', '.join(changed)}")
+
     def stage4(self):
+        self.require_data()
         R, runs = self.results, self.runs
         self.need(self.p(REPO, "eval", "prompts.jsonl"), "run stage1 first")
         for m in (MAIN_RUN, "sft-on-cpt", "sft-on-base"):
@@ -259,7 +358,12 @@ class Pipeline:
         models = {"base": "Qwen/Qwen2.5-0.5B", "instruct": "Qwen/Qwen2.5-0.5B-Instruct",
                   "cpt": self.p(runs, MAIN_RUN, "final"), "sft-on-cpt": self.p(runs, "sft-on-cpt", "final"),
                   "sft-on-base": self.p(runs, "sft-on-base", "final")}
-        rq1 = [f"abl-u{r}" for r in ABL_RATIOS if os.path.exists(self.p(runs, f"abl-u{r}", "final", "config.json"))]
+        rq1 = [f"abl-u{r}" for r in ABL_RATIOS]
+        for name in rq1:
+            self.need(self.p(runs, name, "final", "config.json"), "complete all four RQ1 ablations first")
+        if not self.a.dry_run:
+            self.check_comparison("RQ1", rq1)
+            self.check_comparison("RQ2", ["sft-on-cpt", "sft-on-base"])
         models.update({m: self.p(runs, m, "final") for m in rq1})
 
         self.step("perplexity (Urdu test, English held-out, wikitext-103)")
@@ -277,41 +381,45 @@ class Pipeline:
         self.run("-m", "eval.auto_metrics", "--gens", gens, "--out", self.p(R, "auto_metrics.json"))
 
         self.step("LLM judge")
-        judge_ok = self.judge(gens)
+        if not self.judge(gens):
+            sys.exit("Scoring incomplete. Re-run stage4 after configuring the judge.")
 
         self.step("tables, figures, RQ1/RQ2, failure candidates")
         self.run("-m", "eval.aggregate", "--results", R, "--models", "sft-on-cpt", "sft-on-base", "instruct", "base",
                  "cpt", "--rq2", "sft-on-cpt", "sft-on-base", "--rq1-base", "base",
                  *(["--rq1-models", *rq1] if rq1 else []))
         print(f"\nResults: {self.p(R, 'report_tables.md')}   figures: {self.p(R, 'figs')}, {self.figs}")
-        if not judge_ok:
-            print("Judge results incomplete: re-run `python run.py stage4` to continue (cached work is skipped).")
         print("Next (manual):\n"
               f"  1. Fill in {self.p(R, 'judge', 'spot_check.md')} and annotate {self.p(R, 'failure_candidates.md')}\n"
               "  2. Hub upload (refreshes the model cards with these results): python run.py publish --hf-user <name>\n"
               "  3. Demo: python run.py demo")
 
     def judge(self, gens):
-        keys = [("GEMINI_API_KEY", ["--backend", "gemini", "--rpm", "8", "--workers", "1"]),
-                ("GROQ_API_KEY", ["--backend", "groq", "--rpm", "25", "--workers", "2"]),
-                ("OPENAI_API_KEY", ["--backend", "openai"]),
-                ("ANTHROPIC_API_KEY", ["--backend", "anthropic"])]
-        backend = next((b for k, b in keys if os.environ.get(k)), None)
-        if backend is None and self.a.dry_run:
-            backend = keys[0][1]
-        if backend is None:
-            print("No judge key set (GEMINI_API_KEY is free at aistudio.google.com). Set it and re-run stage4.")
+        provider = self.a.judge_backend
+        if provider != "mock" and not self.a.dry_run and provider not in judge_keys(self.env):
+            print(f"Set {KEY_NAMES[provider]} for Stage 4.")
             return False
+        limits = {"gemini": ["--rpm", "8", "--workers", "1"], "groq": ["--rpm", "25", "--workers", "2"]}
+        backend = ["--backend", provider, *limits.get(provider, [])]
+        if provider == "openai" and not self.a.direct:
+            backend.append("--batch")
+        if self.a.judge_model:
+            backend += ["--judge-model", self.a.judge_model]
         io = ["--gens", gens, "--out", self.p(self.results, "judge")]
-        ok = self.run("-m", "eval.judge", "pointwise", *backend, "--models", "sft-on-cpt", "sft-on-base", "instruct",
-                      "base", "cpt", *io, check=False)
-        ok = self.run("-m", "eval.judge", "pairwise", *backend, "--pair", "sft-on-cpt:instruct",
-                      "--pair", "sft-on-cpt:sft-on-base", *io, check=False) and ok
-        if ok:
-            self.run("-m", "eval.judge", "spotcheck", "--n", "15", *io)
-        else:
-            print("Judge stopped early (most likely the free daily quota). Finished judgements are cached.")
-        return ok
+        pending = False
+        for kind, options in (
+            ("pointwise", ["--models", "sft-on-cpt", "sft-on-base", "instruct", "base", "cpt"]),
+            ("pairwise", ["--pair", "sft-on-cpt:instruct", "--pair", "sft-on-cpt:sft-on-base"]),
+        ):
+            status = self.run_status("-m", "eval.judge", kind, *backend, *options, *io)
+            if status == PENDING:
+                pending = True
+            elif status:
+                sys.exit(f"{kind} scoring failed. Check the judge output before retrying.")
+        if pending:
+            print("Batches pending. Repeat the same command to collect scores before reporting.")
+            raise SystemExit(PENDING)
+        return self.run("-m", "eval.judge", "spotcheck", "--n", "15", *io)
 
     def publish(self):
         """Upload the three deliverable models with generated model cards (private unless --public)."""
@@ -332,17 +440,19 @@ class Pipeline:
 
     def demo(self):
         model = self.a.model or self.p(self.runs, "sft-on-cpt", "final")
-        self.need(self.p(model, "config.json") if os.path.isdir(model) else model, "train the chat model first")
+        if not self.a.model or os.path.isdir(model):
+            self.need(self.p(model, "config.json"), "train the chat model first")
         self.run(self.p(REPO, "demo", "app.py"), "--model", model, *(["--share"] if self.a.share else []))
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["setup", "check", "all", "stage1", "calibrate", "stage2", "stage3", "stage4",
-                                        "demo", "publish"])
-    ap.add_argument("--a1", help="folder with the Assignment 1 train.txt, val.txt, test.txt (stage1)")
+    ap.add_argument("command", choices=["setup", "download-a1-corpus", "hf-login", "check", "all", "stage1",
+                                        "calibrate", "stage2", "stage3", "stage4", "demo", "publish"])
+    ap.add_argument("--a1", help="Assignment 1 download and input directory (default: <root>/train_data)")
+    ap.add_argument("--translation-source", choices=["flores", "opus"], default="flores")
     ap.add_argument("--root", default=os.path.join(REPO, "work"), help="output folder (default: <repo>/work)")
-    ap.add_argument("--engine", choices=["auto", "torch", "mlx"], default="auto",
+    ap.add_argument("--engine", choices=["auto", "torch", "mlx"], default="torch",
                     help="CPT engine (auto: whatever calibration chose)")
     ap.add_argument("--lora", action="store_true", help="LoRA instead of full fine-tuning (CPT and both SFT runs)")
     ap.add_argument("--no-calibrate", action="store_true", help="stage2: skip calibration, use per-device defaults")
@@ -350,16 +460,24 @@ def main():
     ap.add_argument("--share", action="store_true", help="demo: temporary public link")
     ap.add_argument("--hf-user", help="publish: Hugging Face username or organization")
     ap.add_argument("--public", action="store_true", help="publish: make the Hub repos public (default private)")
+    ap.add_argument("--judge-backend", choices=[*KEY_NAMES, "mock"], default="openai")
+    ap.add_argument("--judge-model", help="Override the selected provider's judge model")
+    ap.add_argument("--direct", action="store_true", help="Use synchronous OpenAI judging instead of Batch")
     ap.add_argument("--dry-run", action="store_true", help="print the commands without running them")
     a = ap.parse_args()
 
     pl = Pipeline(a)
     os.chdir(REPO)
+    if a.command == "download-a1-corpus":
+        return download_corpus(pl.a1_dir(), dry_run=a.dry_run)
     if a.command == "setup":
         return pl.setup()
     if not a.dry_run and not os.path.exists(pl.py):
         sys.exit("Run `python run.py setup` first.")
-    os.makedirs(pl.figs, exist_ok=True)
+    if a.command == "hf-login":
+        return pl.hf_login()
+    if not a.dry_run:
+        os.makedirs(pl.figs, exist_ok=True)
     t0 = time.time()
     if a.command == "check":
         return pl.check()
@@ -368,6 +486,7 @@ def main():
     if a.command == "publish":
         return pl.publish()
     if a.command == "calibrate":
+        pl.require_data()
         return pl.calibrate(force=True)
     for stage in ("stage1", "stage2", "stage3", "stage4"):
         if a.command in ("all", stage):

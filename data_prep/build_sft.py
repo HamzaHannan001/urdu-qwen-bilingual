@@ -11,10 +11,10 @@ Filters (reasons are counted per source in sft_stats.json):
   contact     emails / phone numbers / CNIC (A1 regex)
   empty       empty or one-character answers
   lang        answer (or, except translation, the prompt) not in the expected language
-              (common.matches_lang: Urdu answers >= 50% Arabic script, prompts >= 30%)
+              (Urdu answers >= 65% Arabic script, prompts >= 30%)
   repetitive  degenerate answers (unique-word ratio < 0.3)
   duplicate   same first user turn already seen
-  contam      shares a 13-gram with eval prompts (and A1 test.txt if given)
+  contam      shares a 13-gram with eval prompts and A1 test.txt
   too_long    > max_tokens after applying the ChatML template
 """
 import argparse
@@ -30,7 +30,7 @@ from transformers import AutoTokenizer
 
 from data_prep import sources
 from data_prep.common import (BASE_MODEL, SYSTEM_PROMPT, clean_text, detect_lang, has_contact, matches_lang,
-                              is_broken, repetitive, script_ratio, write_json, write_jsonl)
+                              is_broken, matches_sft_answer, repetitive, script_ratio, write_json, write_jsonl)
 from data_prep.decontam import NgramIndex
 
 SUM_T = {
@@ -247,7 +247,7 @@ def check(example, index, seen):
     answers = [m["content"] for m in example["messages"] if m["role"] == "assistant"]
     if any(len(a) < 2 for a in answers):
         return "empty"
-    if not all(matches_lang(a, lang, "answer") for a in answers):
+    if not all(matches_sft_answer(a, lang) for a in answers):
         return "lang"
     if example["task"] != "translation":   # translation prompts quote the other language
         if not matches_lang(example["messages"][0]["content"], lang, "prompt"):
@@ -268,17 +268,17 @@ def main():
     p.add_argument("--config", default="configs/sft_sources.yaml")
     p.add_argument("--out", default="data/sft")
     p.add_argument("--eval-prompts", default="eval/prompts.jsonl")
-    p.add_argument("--a1-test", help="A1 test.txt: also decontaminate against the held-out Urdu PPL set")
+    p.add_argument("--smoke", action="store_true", help="expect the reduced smoke prompt set")
+    p.add_argument("--a1-test", required=True, help="A1 test.txt: also decontaminate against the held-out Urdu PPL set")
     a = p.parse_args()
     cfg = yaml.safe_load(open(a.config, encoding="utf-8"))
     rng = random.Random(cfg.get("seed", 417))
+    index = NgramIndex.from_eval_prompts(a.eval_prompts, smoke=a.smoke)
+    index.add_text_file(a.a1_test)
     tok = AutoTokenizer.from_pretrained(BASE_MODEL)
     if not tok.chat_template:
         raise SystemExit("tokenizer has no chat template")
 
-    index = NgramIndex.from_eval_prompts(a.eval_prompts) if os.path.exists(a.eval_prompts) else NgramIndex()
-    if a.a1_test:
-        index.add_text_file(a.a1_test)
     print(f"decontamination index: {len(index):,} 13-grams")
 
     seen, kept = set(), []

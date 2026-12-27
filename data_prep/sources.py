@@ -9,14 +9,13 @@ import json
 import re
 import tarfile
 
-from huggingface_hub import hf_hub_download
-
 
 def xlsum(language: str, split: str):
     """Yield XL-Sum records {id, url, title, summary, text}. language: 'urdu' | 'english'.
 
     split: 'train' | 'val' | 'test'.
     """
+    from huggingface_hub import hf_hub_download
     path = hf_hub_download("csebuetnlp/xlsum", f"data/{language}_XLSum_v2.0.tar.bz2",
                            repo_type="dataset")
     with tarfile.open(path, "r:bz2") as tar:
@@ -31,6 +30,7 @@ def xlsum(language: str, split: str):
 
 def bactrian(lang_code: str = "ur"):
     """Yield Bactrian-X records {instruction, input, output, id}."""
+    from huggingface_hub import hf_hub_download
     path = hf_hub_download("MBZUAI/Bactrian-X", f"data/{lang_code}.json.gz", repo_type="dataset")
     with gzip.open(path, "rt", encoding="utf-8") as f:
         head = f.read(1)
@@ -67,7 +67,7 @@ RELIGIOUS = re.compile(
 def opus_pairs(split: str = "test"):
     """Fallback parallel data: OPUS-100 en-ur, scripture-like pairs removed (still noisy)."""
     from datasets import load_dataset
-    ds = load_dataset("Helsinki-NLP/opus-100", "en-ur", split=split)
+    ds = load_dataset("Helsinki-NLP/opus-100", "en-ur", split=split, streaming=True)
     for i, r in enumerate(ds):
         en = r["translation"]["en"]
         if not RELIGIOUS.search(en):
