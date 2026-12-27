@@ -1,6 +1,6 @@
 """Stage 3: supervised fine-tuning (ChatML, loss on assistant tokens only).
 
-    python -m train.sft --config configs/sft_on_cpt.yaml  --set model_name_or_path=runs/cpt-u75-100M/final
+    python -m train.sft --config configs/sft_on_cpt.yaml  --set model_name_or_path=work/runs/cpt-u75-30M/final
     python -m train.sft --config configs/sft_on_base.yaml       # RQ2 control: same data/HPs/seed, no CPT
     python -m train.sft --config configs/sft_on_cpt.yaml --benchmark 20
 
@@ -8,8 +8,9 @@
 * Each conversation is rendered with the ChatML template; labels are -100 everywhere
   except assistant contents and their closing <|im_end|> (so the model learns to stop).
   `render_chatml` is checked against the tokenizer's own chat template in the tests.
-* The global batch is fixed in *examples* (examples_per_step), so runs on 1xT4, 2xT4
-  or an A100 use the same optimisation recipe. Length-grouped sampling cuts padding.
+* The global batch is fixed in *examples* (examples_per_step), so every machine and batch
+  size uses the same optimisation recipe. Length-grouped sampling cuts padding.
+* Hardware settings default to `auto` and are resolved by train.device, as in Stage 2.
 * Validation loss is reported separately for Urdu and English (eval_ur_loss / eval_en_loss),
   before and after training (sft_summary.json), as in Stage 2.
 * Saved model: <run>/final with generation_config.eos_token_id = [<|im_end|>, <|endoftext|>]
@@ -28,7 +29,8 @@ from transformers import AutoTokenizer, Trainer, TrainingArguments
 from transformers.trainer_utils import get_last_checkpoint
 
 from data_prep.common import SYSTEM_PROMPT, read_jsonl
-from train.config import load_config, precision_flags
+from train import device
+from train.config import load_config
 from train.cpt import Throughput, build_model, cleanup_checkpoints, save_final
 
 IM_START, IM_END = "<|im_start|>", "<|im_end|>"
@@ -139,8 +141,9 @@ def main():
     p.add_argument("--runs-root", default="runs")
     p.add_argument("--set", nargs="*", default=[], metavar="KEY=VALUE", help="override config values")
     p.add_argument("--benchmark", type=int, default=0, help="run N steps only and report throughput")
+    p.add_argument("--profile", default=None, help="hardware profile from train.calibrate (default: $HW_PROFILE)")
     a = p.parse_args()
-    cfg = load_config(a.config, a.set)
+    cfg, hw_sources = device.resolve(load_config(a.config, a.set), "sft", device.load_profile(a.profile))
     done = os.path.join(a.runs_root, cfg['run_name'], 'final', 'config.json')
     # finished and checkpoints cleaned up -> nothing to resume; skip instead of silently retraining
     if (not a.benchmark and os.path.exists(done) and not cfg.get('retrain', False)
@@ -182,11 +185,14 @@ def main():
                   "assistant_tokens": int(target_tokens), "assistant_token_share": round(target_tokens / sum(train["length"]), 3)}
     with open(os.path.join(out_dir, "resolved_config.json"), "w") as f:
         json.dump({**cfg, "grad_accum": accum, "examples_per_step": examples_per_step, "world_size": world,
-                   "total_steps": total_steps, "warmup_steps": warmup_steps, **data_stats}, f, indent=2)
+                   "total_steps": total_steps, "warmup_steps": warmup_steps, **data_stats,
+                   "hardware_sources": hw_sources, "device": device.describe()}, f, indent=2)
     print(json.dumps(data_stats, indent=2))
+    print(f"device {device.name()} | precision {cfg['precision']} | optim {cfg['optim']} | "
+          f"batch {bs} x accum {accum} | workers {cfg['dataloader_num_workers']}")
 
     model = build_model(cfg, tok)
-    bf16, fp16 = precision_flags(cfg.get("precision", "auto"))
+    bf16, fp16 = device.precision_flags(cfg["precision"])
     neftune = cfg.get("neftune_noise_alpha")
     args = TrainingArguments(
         output_dir=out_dir, run_name=cfg["run_name"], seed=cfg.get("seed", 42),
@@ -204,7 +210,7 @@ def main():
         save_strategy="no" if a.benchmark else "steps", save_steps=cfg.get("save_steps", 100),
         save_total_limit=cfg.get("save_total_limit", 2),
         report_to="none" if a.benchmark else cfg.get("report_to", "tensorboard"),
-        dataloader_num_workers=cfg.get("dataloader_num_workers", 2),
+        dataloader_num_workers=cfg["dataloader_num_workers"],
         ddp_find_unused_parameters=False if world > 1 else None,
         remove_unused_columns=False, **length_grouping_kwargs(),
     )
@@ -220,7 +226,7 @@ def main():
     summary = {"run_name": cfg["run_name"], "model_name_or_path": cfg["model_name_or_path"],
                "examples_per_step": examples_per_step, "grad_accum": accum, **data_stats,
                "precision": "bf16" if bf16 else "fp16" if fp16 else "fp32",
-               "device": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu", "world_size": world}
+               "device": device.name(), "optim": cfg["optim"], "per_device_batch_size": bs, "world_size": world}
     summary_path = os.path.join(out_dir, "sft_summary.json")
     last = get_last_checkpoint(out_dir) if not a.benchmark else None
     if evals and cfg.get("eval_before_training", True) and not a.benchmark:
@@ -249,7 +255,7 @@ def main():
             "approx_tokens_per_sec": tps, "sec_per_step": round(sec_per_step, 2),
             "steps_per_epoch": math.ceil(len(train) / examples_per_step),
             "hours_per_epoch": round(math.ceil(len(train) / examples_per_step) * sec_per_step / 3600, 2),
-            "peak_gpu_mem_gb": round(torch.cuda.max_memory_allocated() / 1e9, 2) if torch.cuda.is_available() else None,
+            "peak_mem_gb": device.peak_memory_gb(),
         }
         print(json.dumps(summary["benchmark"], indent=2))
     else:

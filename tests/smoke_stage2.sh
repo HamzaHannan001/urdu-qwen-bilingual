@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Stage 2 CPU smoke test: tiny random Qwen2 model on the Stage 1 smoke mixtures.
-# Checks: full-FT training + dual eval, checkpoint resume, LoRA + merge, benchmark mode, plotting.
+# Checks: full-FT training + dual eval, checkpoint resume, LoRA + merge, benchmark mode, calibration, plotting.
 # Usage: PY=python bash tests/smoke_stage2.sh <stage1_smoke_dir>
 set -euo pipefail
 PY="${PY:-python}"
@@ -27,6 +27,10 @@ step "LoRA, 3 steps + merge"
 
 step "benchmark mode"
 "$PY" -m train.cpt --config configs/cpt_main.yaml "${COMMON[@]}" run_name=tiny-full --benchmark 2
+
+step "calibration (tiny model, batch 1-2, writes hw_profile.json)"
+"$PY" -m train.calibrate --data-root "$T/data" --out "$T/hw_profile.json" --stages cpt --batch-sizes 1 2 \
+      --steps 3 --model "$TINY" --engines torch --set train_dir=mixtures/u75_1M eval_max_blocks=4 precision=fp32
 
 step "plot + table"
 "$PY" -m train.plot_curves "$T/runs/tiny-full" "$T/runs/tiny-lora" --out "$T/figs/curves.png" --rq1-table "$T/figs/table.md"

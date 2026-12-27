@@ -18,6 +18,7 @@ import torch
 
 from data_prep.common import SYSTEM_PROMPT, read_jsonl, write_jsonl
 from eval.models import load, parse_specs
+from train import device
 
 FEWSHOT = [
     ("Give one tip for saving water at home.",
@@ -107,7 +108,7 @@ def main():
             json.dump({"model": path, "mode": a.mode, "max_new_tokens": a.max_new_tokens,
                        "repetition_penalty": a.repetition_penalty, "decoding": "greedy"}, f, indent=2)
         del model
-        torch.cuda.empty_cache()
+        device.empty_cache()
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@
     python -m eval.perplexity \
         --model base=Qwen/Qwen2.5-0.5B --model sft-on-cpt=runs/sft-on-cpt/final \
         --dataset ur=data/urdu/test.jsonl.gz --dataset en_fineweb=data/english/heldout.jsonl.gz \
-        --dataset en_wikitext=hf:wikitext --max-tokens 400000 --out results/ppl
+        --dataset en_wikitext=hf:wikitext --max-tokens 200000 --out results/ppl
 
 Datasets: *.jsonl[.gz] with a "text" field, a *.txt file with documents separated by
 <|endoftext|> (the A1 format), or hf:wikitext (wikitext-103-raw-v1 test, split into articles).
@@ -29,6 +29,7 @@ import torch.nn.functional as F
 
 from data_prep.common import EOT, open_text, read_jsonl
 from eval.models import load, parse_specs
+from train import device
 
 
 def load_docs(spec):
@@ -99,7 +100,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--model", action="append", required=True, metavar="NAME=PATH")
     p.add_argument("--dataset", action="append", required=True, metavar="NAME=PATH")
-    p.add_argument("--max-tokens", type=int, default=400_000, help="per dataset (0 = all)")
+    p.add_argument("--max-tokens", type=int, default=200_000, help="per dataset (0 = all)")
     p.add_argument("--context", type=int, default=1024)
     p.add_argument("--stride", type=int, default=512)
     p.add_argument("--batch-size", type=int, default=4)
@@ -132,7 +133,7 @@ def main():
             with open(out_path, "w") as f:
                 json.dump(res, f, indent=2)
         del model
-        torch.cuda.empty_cache()
+        device.empty_cache()
 
 
 if __name__ == "__main__":

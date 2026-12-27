@@ -1,10 +1,10 @@
 """Plot CPT or SFT loss curves (train, Urdu val, English val) from Trainer logs.
 
-    python -m train.plot_curves runs/cpt-u75-100M --out report/figures/cpt_main.png
-    python -m train.plot_curves runs/abl-u50 runs/abl-u70 runs/abl-u75 runs/abl-u80 runs/abl-u90 runs/abl-u100 \
-        --out report/figures/rq1_curves.png --rq1-table report/rq1_table.md
+    python -m train.plot_curves work/runs/cpt-u75-30M --out work/figures/cpt_main.png
+    python -m train.plot_curves work/runs/abl-u50 work/runs/abl-u75 work/runs/abl-u90 work/runs/abl-u100 \
+        --out work/figures/rq1_curves.png --rq1-table work/figures/rq1_table.md
 
-    python -m train.plot_curves runs/sft-on-cpt runs/sft-on-base --out report/figures/sft_curves.png
+    python -m train.plot_curves work/runs/sft-on-cpt work/runs/sft-on-base --out work/figures/sft_curves.png
 
 The x-axis is tokens seen (millions) for CPT runs and conversations seen (thousands) for SFT
 runs. A run's newest checkpoint trainer_state.json holds its log history; cpt_summary.json or

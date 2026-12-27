@@ -47,16 +47,3 @@ def _coerce_tree(node):
         return [_coerce_tree(v) for v in node]
     return _coerce(node)
 
-
-def precision_flags(setting="auto"):
-    """Return (bf16, fp16) for TrainingArguments."""
-    import torch
-    if setting == "bf16":
-        return True, False
-    if setting == "fp16":
-        return False, True
-    if setting in ("fp32", "no"):
-        return False, False
-    if torch.cuda.is_available():
-        return (True, False) if torch.cuda.is_bf16_supported() else (False, True)
-    return False, False

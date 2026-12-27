@@ -1,11 +1,11 @@
-# RQ1 ablation template: identical to the main run except the budget (25M tokens)
-# and the mixture. Launch one run per ratio, overriding train_dir and run_name:
-#   python -m train.cpt --config configs/cpt_ablation.yaml \
-#       --set train_dir=mixtures/u50_25M run_name=abl-u50
+# RQ1 ablation template: identical to the main run except the budget (5M tokens, 64k-token
+# global batch so each run still takes ~76 optimizer steps) and the mixture.
+# One run per Urdu ratio (50, 75, 90, 100), overriding train_dir and run_name:
+#   python -m train.cpt --config configs/cpt_ablation.yaml --set train_dir=mixtures/u50_5M run_name=abl-u50
 base: cpt_main.yaml
 run_name: abl-u75
-train_dir: mixtures/u75_25M
-eval_steps: 25
-save_steps: 25
-eval_max_blocks: 200
+train_dir: mixtures/u75_5M
+tokens_per_step: 65536
+eval_steps: 20
+save_steps: 40
 push_to_hub: false

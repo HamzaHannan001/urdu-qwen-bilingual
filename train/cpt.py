@@ -1,16 +1,19 @@
 """Stage 2: continual pre-training (next-token prediction) of Qwen2.5-0.5B.
 
-    python -m train.cpt --config configs/cpt_main.yaml --data-root data --runs-root runs
+    python -m train.cpt --config configs/cpt_main.yaml --data-root work/data --runs-root work/runs
     python -m train.cpt --config configs/cpt_main.yaml --benchmark 30      # tokens/s + time projection
-    accelerate launch --num_processes 2 -m train.cpt --config ...           # Kaggle 2xT4 (DDP)
+    accelerate launch --num_processes 2 -m train.cpt --config ...           # several GPUs (DDP)
 
 * Input: packed int32 blocks from data_prep.build_mixture (no padding, so every
   label is real; <|endoftext|> separators are trained, not masked).
 * Two eval sets are reported separately: eval_ur_loss (A1 val, Urdu fluency) and
   eval_en_loss (held-out FineWeb-Edu, English forgetting). With
   eval_before_training the step-0 losses give the "before CPT" reference.
-* Resumes automatically from the newest checkpoint in the run folder, so a
-  Colab/Kaggle session can be restarted with the same command.
+* Hardware settings (precision, optimizer, batch size, workers) default to `auto` and are
+  resolved by train.device from the calibrated profile (--profile / $HW_PROFILE) or
+  per-device defaults; the global batch stays fixed through gradient accumulation.
+* Resumes automatically from the newest checkpoint in the run folder, so an interrupted
+  run continues with the same command.
 * Writes <run>/final (merged weights + tokenizer) and <run>/cpt_summary.json.
 """
 import argparse
@@ -25,7 +28,8 @@ from transformers import (AutoModelForCausalLM, AutoTokenizer, Trainer, TrainerC
                           TrainingArguments)
 from transformers.trainer_utils import get_last_checkpoint
 
-from train.config import load_config, precision_flags
+from train import device
+from train.config import load_config
 
 
 def collate(features):
@@ -34,7 +38,7 @@ def collate(features):
 
 
 def save_final(model, final, cfg):
-    """Save the finished model in bf16 (half the Drive space of fp32; Qwen ships bf16) unless save_dtype says otherwise."""
+    """Save the finished model in bf16 (half the size of fp32; Qwen ships bf16) unless save_dtype says otherwise."""
     dtype = cfg.get("save_dtype", "bfloat16")
     if dtype and dtype != "float32":
         model = model.to(getattr(torch, dtype))
@@ -118,8 +122,9 @@ def main():
     p.add_argument("--runs-root", default="runs")
     p.add_argument("--set", nargs="*", default=[], metavar="KEY=VALUE", help="override config values")
     p.add_argument("--benchmark", type=int, default=0, help="run N steps only and report throughput")
+    p.add_argument("--profile", default=None, help="hardware profile from train.calibrate (default: $HW_PROFILE)")
     a = p.parse_args()
-    cfg = load_config(a.config, a.set)
+    cfg, hw_sources = device.resolve(load_config(a.config, a.set), "cpt", device.load_profile(a.profile))
     done = os.path.join(a.runs_root, cfg['run_name'], 'final', 'config.json')
     # finished and checkpoints cleaned up -> nothing to resume; skip instead of silently retraining
     if (not a.benchmark and os.path.exists(done) and not cfg.get('retrain', False)
@@ -143,11 +148,14 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "resolved_config.json"), "w") as f:
         json.dump({**cfg, "grad_accum": accum, "tokens_per_step": tokens_per_step, "world_size": world,
-                   "train_blocks": len(train), "seq_len": seq_len}, f, indent=2)
+                   "train_blocks": len(train), "seq_len": seq_len, "hardware_sources": hw_sources,
+                   "device": device.describe()}, f, indent=2)
+    print(f"device {device.name()} | precision {cfg['precision']} | optim {cfg['optim']} | "
+          f"batch {cfg['per_device_batch_size']} x accum {accum} | workers {cfg['dataloader_num_workers']}")
 
     tok = AutoTokenizer.from_pretrained(cfg["model_name_or_path"])
     model = build_model(cfg, tok)
-    bf16, fp16 = precision_flags(cfg.get("precision", "auto"))
+    bf16, fp16 = device.precision_flags(cfg["precision"])
     # Integer warmup steps work on transformers 4.x and 5.x (5.x dropped warmup_ratio).
     total_steps = a.benchmark or cfg.get("max_steps", -1)
     if total_steps <= 0:
@@ -175,7 +183,7 @@ def main():
         save_strategy="no" if a.benchmark else "steps", save_steps=cfg.get("save_steps", 50),
         save_total_limit=cfg.get("save_total_limit", 2),
         report_to="none" if a.benchmark else cfg.get("report_to", "tensorboard"),
-        dataloader_num_workers=cfg.get("dataloader_num_workers", 2),
+        dataloader_num_workers=cfg["dataloader_num_workers"],
         ddp_find_unused_parameters=False if world > 1 else None,
         remove_unused_columns=False,
     )
@@ -187,8 +195,8 @@ def main():
 
     summary = {"run_name": cfg["run_name"], "tokens_per_step": tokens_per_step, "grad_accum": accum,
                "train_tokens": len(train) * seq_len, "precision": "bf16" if bf16 else "fp16" if fp16 else "fp32",
-               "device": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu",
-               "world_size": world}
+               "device": device.name(), "optim": cfg["optim"], "per_device_batch_size": cfg["per_device_batch_size"],
+               "world_size": world, "engine": "torch"}
     last = get_last_checkpoint(out_dir) if not a.benchmark else None
     summary_path = os.path.join(out_dir, "cpt_summary.json")
     if evals and cfg.get("eval_before_training", True) and not a.benchmark:
@@ -213,9 +221,8 @@ def main():
         logs = [x for x in trainer.state.log_history if "train_tokens_per_sec" in x]
         tps = logs[-1]["train_tokens_per_sec"] if logs else float("nan")
         summary["benchmark"] = {
-            "tokens_per_sec": tps, "steps": a.benchmark,
-            "peak_gpu_mem_gb": round(torch.cuda.max_memory_allocated() / 1e9, 2) if torch.cuda.is_available() else None,
-            "projected_hours": {f"{b}M": round(b * 1e6 / tps / 3600, 2) for b in (25, 50, 100, 150, 200)},
+            "tokens_per_sec": tps, "steps": a.benchmark, "peak_mem_gb": device.peak_memory_gb(),
+            "projected_hours": {f"{b}M": round(b * 1e6 / tps / 3600, 2) for b in (5, 10, 30, 50, 100)},
         }
         print(json.dumps(summary["benchmark"], indent=2))
     else:

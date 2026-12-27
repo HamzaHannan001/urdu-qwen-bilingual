@@ -1,6 +1,6 @@
 """Build a packed Urdu/English CPT mixture at a given Urdu ratio and token budget.
 
-    python -m data_prep.build_mixture --urdu-ratio 0.75 --total-tokens 100e6 --name u75_100M
+    python -m data_prep.build_mixture --urdu-ratio 0.75 --total-tokens 30e6 --name u75_30M
     python -m data_prep.build_mixture --build-val          # val_ur / val_en eval sets
 
 Design (keeps the RQ1 ablation controlled):

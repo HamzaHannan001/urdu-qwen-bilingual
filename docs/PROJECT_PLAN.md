@@ -4,26 +4,33 @@
 **Base model:** `Qwen/Qwen2.5-0.5B`. **Baselines:** the same base model, untouched, and `Qwen/Qwen2.5-0.5B-Instruct`
 **Pipeline:** Assignment 1 corpus → CPT (Urdu plus 20–30% English replay) → SFT (ChatML, bilingual) → Evaluation and ablations → Report, HF Hub, demo
 
-> **Changes since this plan was written** (the code is authoritative where they differ):
-> - **Judge (§4.2):** `eval/judge.py` supports Gemini (`gemini-2.5-flash`, free tier), Groq, OpenAI and Anthropic backends. The notebook and `run_local.ps1` use whichever API key is set, so the judge may not be `claude-opus-5-5`. State the judge model in the report.
-> - **Translation prompts (§4.2):** FLORES+ is gated on Hugging Face. If access isn't granted, `build_eval_prompts` falls back to OPUS-100, which is Quran-heavy. Prefer FLORES+.
-> - **Compute (December 2026):** every stage now runs **locally on a Mac Studio (M1 Max, 32 GB unified memory, about 150 GB free)**, not on Colab. See §0.1. The fast-plan budgets are used, and the Colab notebooks and `run_local.ps1` (Windows/CUDA) are kept only as alternatives.
-> - **Fast plan:** 30M-token main CPT, RQ1 at 50/75/90/100% Urdu × 5M tokens, SFT on 15k conversations for 1 epoch, and perplexity on 200k tokens. The full-plan budgets in §2–§4 are the upper bound.
-> - **Progress:** tracked in [`docs/TRACKER.md`](TRACKER.md).
+**Compute:** one Mac Studio (Apple M1 Max, 32 GB unified memory, about 150 GB free). Every stage runs locally through `run.py` (§0.1).
+**Progress:** [`docs/TRACKER.md`](TRACKER.md).
 
 ---
 
 ## 0. What Assignment 1 already gives us (from `submission/`)
 
-**Assignment 1 data (Google Drive):** https://drive.google.com/drive/folders/1t7yA6X2kbKrWQQKJ1jt-8OS-pPrxtR2T. It holds `train_data/` (`train.txt`, `val.txt`, `test.txt`). Download it to the Mac (for example `~/llm-project/train_data/`). Copying it to `My Drive/LLM Project/` is needed only for the Colab notebooks.
+**Assignment 1 data (Google Drive):** https://drive.google.com/drive/folders/1t7yA6X2kbKrWQQKJ1jt-8OS-pPrxtR2T. It holds `train_data/` (`train.txt`, `val.txt`, `test.txt`). Download it to the Mac (for example `~/llm-project/train_data/`) and pass the folder to `run.py --a1`.
 
-### 0.1 Compute: Mac Studio (M1 Max, 32 GB)
-- **Backend:** PyTorch on Apple **MPS** (Metal). There is no CUDA, so `bitsandbytes` (8-bit Adam) is unavailable; use `adamw_torch`. The 32 GB of unified memory fits full fine-tuning of the 0.5B model (about 8 GB of weights, grads and Adam state, plus activations).
-- **Precision:** M1 has no native bf16, and MPS mixed precision is fragile, so train in **fp32**. Save finals in bf16 as before. Run inference (perplexity, generation, demo) in fp16 or fp32 on MPS.
-- **Settings:** `dataloader_num_workers=0`, `PYTORCH_ENABLE_MPS_FALLBACK=1` (unsupported ops fall back to the CPU), gradient checkpointing on, per-device batch 2–4 with accumulation for the same effective batch, SDPA attention.
-- **Throughput (to confirm with `--benchmark`):** expect roughly 1–2 k tok/s for full fine-tuning in fp32. The fast plan trains about 65 M tokens in total (30 M main CPT, 4 × 5 M ablations, 2 SFT runs), so about **12–20 hours of training**. Run overnight; runs resume from checkpoints. If the benchmark is slower than 1 k tok/s, use LoRA for the ablations or cut the main CPT to 20 M tokens.
-- **Storage (150 GB free):** about 1 GB for the A1 corpus, a few GB for English replay, mixtures and SFT data, about 5 GB of Hugging Face cache, and about 6 GB per live checkpoint (`save_total_limit: 1`, deleted after the final save). Under 40 GB in total.
-- **Code changes needed** (tracked in `docs/TRACKER.md`): MPS device and dtype selection in `train/config.py` and `eval/models.py` (they check only CUDA); device name and peak-memory reporting on MPS in `train/cpt.py` and `train/sft.py`; skip `torch.cuda.empty_cache()` on MPS in `eval/`; and a `run_local.sh` equivalent of `run_local.ps1` for macOS.
+### 0.1 Compute and how the code uses it
+- **Machine:** Mac Studio, Apple M1 Max, 32 GB unified memory, about 150 GB free. The code is hardware-agnostic: the same commands run on CUDA, Apple MPS or CPU.
+- **One entry point:** `run.py` (standard library only) creates `.venv`, installs the right PyTorch build, and runs stages 1–4, calibration and the demo. Re-running a command skips finished steps and resumes training from the last checkpoint.
+- **Device layer (`train/device.py`):** hardware keys in the configs are `auto`. On the M1 Max they resolve to fp32 training (M1 has no fast bf16, and MPS mixed precision is fragile), plain AdamW (no CUDA, so no 8-bit Adam), no dataloader workers, and `PYTORCH_ENABLE_MPS_FALLBACK=1`. Inference (perplexity, generation, demo) runs in fp16 on the GPU. Finals are saved in bf16.
+- **Calibration (`train/calibrate.py`):** before the first CPT run, short benchmarks at increasing per-device batch sizes pick the fastest that fits and save it to `work/hw_profile.json`. The global batch never changes; gradient accumulation absorbs the per-device batch.
+- **MLX engine (`train/cpt_mlx.py`):** a CPT implementation on Apple's MLX framework with the same inputs and outputs as `train/cpt.py`. Calibration benchmarks it too and selects it only if it is at least 1.5× faster than PyTorch; a failed MLX run is retried with PyTorch. It must be verified on the Mac before its results are used (tracker).
+- **Throughput and time:** expect roughly 1–2 k tok/s for full fine-tuning in fp32 with PyTorch on MPS (calibration gives the real number). The budgets train about 65 M tokens in total, so about **12–20 hours**; run overnight with `caffeinate -dims`. If calibration measures under 1 k tok/s, switch to LoRA (`--lora`, all runs) or cut the main CPT to 20 M tokens.
+- **Storage:** about 1 GB for the A1 corpus, a few GB for English replay, mixtures and SFT data, about 5 GB of Hugging Face cache, and about 6 GB for the one live checkpoint (deleted after the final save). Under 40 GB in total.
+
+### 0.2 Budgets
+| Run | Budget |
+|---|---|
+| Main CPT | 30 M tokens, 75% Urdu / 25% English, 1 epoch, global batch 131 k tokens |
+| RQ1 ablations | 50 / 75 / 90 / 100% Urdu × 5 M tokens, global batch 65 k tokens, same recipe as the main run |
+| SFT (RQ2: both runs) | fixed 15 k-conversation subset, 1 epoch, global batch 64 conversations |
+| Perplexity | 200 k tokens per dataset |
+
+These are sized to the single Mac (about 12–20 hours of training). They are enough to show the RQ1 trade-off and the RQ2 difference; state them in the report as a limitation.
 
 | Asset (A1) | Where | Reuse in project |
 |---|---|---|
@@ -56,17 +63,17 @@
 
 ### 1.2 English replay buffer (20–30%, required)
 - **Source:** `HuggingFaceFW/fineweb-edu` (`sample-10BT`, streamed) as the main source, optionally mixed with `wikimedia/wikipedia` `20231101.en`.
-- Take only as many tokens as the target ratio needs. With a 100 M-token CPT budget at a 75:25 mix, that is about 25 M English tokens, roughly 100 MB of text.
+- Take only as many tokens as the target ratio needs. The 30 M-token main run at 75:25 needs 7.5 M English tokens; 12 M are fetched so every mixture draws from the same pool.
 - Apply light cleaning: length ≥ 200 chars, the contact/PII regex and exact deduplication.
 - **Held-out English PPL set:** 2,000 FineWeb-edu documents from a disjoint shard. Add the `wikitext-103` test split for comparability.
 
 ### 1.3 Mixture builder (`build_mixture.py`)
-- **Inputs:** `--urdu-ratio {0.5,0.7,0.75,0.8,0.9,1.0}` and `--total-tokens N`.
+- **Inputs:** `--urdu-ratio {0.5,0.75,0.9,1.0}` and `--total-tokens N` (30 M main, 5 M ablations).
 - The builder samples documents by Qwen token count to hit the ratio, shuffles with a fixed seed, then **packs** them into 1,024-token sequences. Documents are joined with `<|endoftext|>` (Qwen's EOS, ID 151643).
 - It writes `data/cpt/mix_u{ratio}/` (Arrow) and a `stats.json` holding token counts per language and source. The report's dataset tables come from this file.
 
 ### 1.4 SFT dataset (bilingual instruction–response)
-Target about **40–60 k conversations, around 55% Urdu and 45% English**. First check that each dataset is still available on the Hub and confirm its licence.
+Build about **40–60 k conversations, around 55% Urdu and 45% English**; training uses a fixed 15 k subset (§0.2). First check that each dataset is still available on the Hub and confirm its licence.
 
 | Purpose | Urdu candidates | English candidates |
 |---|---|---|
@@ -88,24 +95,23 @@ Processing steps:
 
 ### 2.1 Training method
 - `transformers` `Trainer` (or `trl.SFTTrainer` with `dataset_text_field` and packing), causal LM objective, packed 1,024-token blocks.
-- **Choose by compute:**
-  - **Mac Studio M1 Max, 32 GB (the machine in use), or a 24 GB+ GPU:** full fine-tuning. A 0.5B model takes about 8 GB of weights, grads and Adam state, plus activations, with gradient checkpointing on. This adapts the Urdu embeddings best.
-  - **Fallback when memory is short:** LoRA with `r=64, alpha=128, dropout=0.05` on all linear layers, with **embeddings frozen**. Qwen2.5-0.5B ties its input and output embeddings, and `modules_to_save` would untie them. Full fine-tuning fits a T4, so it is the default. QLoRA is unnecessary at 0.5B.
-- **Main run:** Urdu:English **75:25**, budget ≈ 100 M tokens (scale to the compute you have), 1 epoch.
+- **Method: full fine-tuning.** The 0.5B model takes about 8 GB of weights, grads and Adam state, plus activations with gradient checkpointing on, well within the M1 Max's 32 GB. It adapts the Urdu embeddings best.
+- **LoRA option (`--lora`):** `r=64, alpha=128, dropout=0.05` on all linear layers, with **embeddings frozen**. Qwen2.5-0.5B ties its input and output embeddings, and `modules_to_save` would untie them. Used only if calibration shows full fine-tuning is too slow, and then for every run. QLoRA is unnecessary at 0.5B.
+- **Main run:** Urdu:English **75:25**, 30 M tokens, 1 epoch.
 
 | Hyper-parameter | Full fine-tuning | LoRA |
 |---|---|---|
 | LR / schedule | 3e-5, cosine to 10% of peak, 2% warmup | 2e-4, cosine, 2% warmup |
-| Effective batch | 128 seq × 1,024 tok ≈ 131 k tok/step (per-device 4; accumulation derived from GPU count) | same |
-| Precision | fp32 on the M1 Max (MPS); bf16 on A100/L4, fp16 on T4 | same |
+| Effective batch | 128 seq × 1,024 tok ≈ 131 k tok/step (per-device batch from calibration; accumulation derived) | same |
+| Precision | fp32 on the M1 Max (`auto`: bf16/fp16 on CUDA GPUs) | same |
 | Weight decay / clip | 0.1 / 1.0 | 0.0 / 1.0 |
-| Eval / save | every 200 steps on A1 `val.txt` plus the English val slice | same |
+| Eval / save | every 50 steps on A1 `val.txt` plus the English val slice (ablations: eval 20, save 40) | same |
 
 - **Monitoring:** log to Weights & Biases or TensorBoard. Track train loss, Urdu val loss and English val loss **as separate curves**. A rising English curve shows catastrophic forgetting directly.
 - **Output:** checkpoint `cpt-u75`, LoRA-merged if applicable, pushed to the Hub as `<org>/qwen2.5-0.5b-urdu-cpt`.
 
-### 2.2 Throughput sanity check
-Run a 50-step job first (`--benchmark`) to measure tokens per second on the M1 Max. Then set the budget: at 1.5 k tok/s, 30 M tokens takes about 5.5 hours. Runs resume from the newest checkpoint (`save_total_limit: 1`), so a sleep or restart costs at most `save_steps`. Keep the Mac awake during runs (`caffeinate -dims`).
+### 2.2 Calibration before training
+`run.py stage2` runs `train.calibrate` once: about ten optimizer steps per per-device batch size (and for the MLX engine), each in its own process. The fastest setting goes to `work/hw_profile.json`, and every training run reads it. The measured tokens/s also projects the run time; if the 30 M-token run would exceed about 8 hours, switch to `--lora` or reduce the budget before starting. Runs resume from the newest checkpoint, so a sleep or restart costs at most `save_steps`.
 
 ---
 
@@ -113,7 +119,7 @@ Run a 50-step job first (`--benchmark`) to measure tokens per second on the M1 M
 
 - `train/sft.py`, built on HF `Trainer` (implemented; trl was not used, to avoid trl/transformers version conflicts). The **ChatML** text is rendered exactly as Qwen's own template renders it; a test checks this.
 - **Loss on assistant tokens only.** Labels come from character offsets of the assistant spans and include the closing `<|im_end|>`. The saved model stops at `<|im_end|>`, which is both its generation EOS and its tokenizer EOS.
-- Hyper-parameters: max length 1,536 (Urdu ≈ 3.07 Qwen tokens per word), **2 epochs** (two full runs must fit T4 time; confirm with `--benchmark`), **LR 2e-5** for full fine-tuning or 1e-4 for LoRA (`r=32`), cosine schedule, 3% warmup, effective batch 64 conversations, length-grouped batches. NEFTune α=5 is an optional ablation.
+- Hyper-parameters: max length 1,536 (Urdu ≈ 3.07 Qwen tokens per word), **1 epoch over a fixed 15 k-conversation subset** (same subset and seed for both RQ2 runs), **LR 2e-5** for full fine-tuning or 1e-4 for LoRA (`r=32`), cosine schedule, 3% warmup, effective batch 64 conversations, length-grouped batches. NEFTune α=5 is an optional ablation.
 - **Two SFT runs, needed for RQ2. Identical data, hyper-parameters and seed:**
   1. `sft-on-cpt`: CPT checkpoint followed by SFT. This is **the final model**.
   2. `sft-on-base`: the original `Qwen2.5-0.5B` followed by SFT. This is the direct-SFT control.
@@ -139,8 +145,10 @@ Run a 50-step job first (`--benchmark`) to measure tokens per second on the M1 M
 | Summarization (XL-Sum **test** articles, truncated) | 10 | 10 |
 | Translation | 10 (Ur→En) | 10 (En→Ur), taken from FLORES-200 devtest `urd_Arab` |
 
+FLORES+ is gated on Hugging Face: accept its terms before Stage 1. Without access, `build_eval_prompts` falls back to OPUS-100, which is mostly Quran translation and should be avoided for the final eval set.
+
 - Generation settings, identical for all models: chat template applied (none for the raw base model, which gets a few-shot prompt instead), greedy decoding, `max_new_tokens=512`, `repetition_penalty=1.1`.
-- **Judge:** `claude-opus-5-5` for every run, with its reply constrained to a JSON schema. This model takes no temperature parameter; the fixed model, rubric and schema, plus a per-response cache, keep scores reproducible. Cost is printed per run: about 540 calls, a few tens of USD at most.
+- **Judge:** one fixed model for every run: Gemini `gemini-2.5-flash` (free tier, 8 requests/min). `eval/judge.py` also supports Groq, OpenAI and Anthropic (`claude-opus-5-5`); `run.py` uses the first key it finds, so set only the intended one. Replies are constrained to a JSON schema at temperature 0; the fixed model, rubric and schema, plus a per-response cache, keep scores reproducible. About 540 calls.
   - Rubric, each criterion scored 1–10: **correctness/faithfulness**, **fluency** in the target language, **instruction following** and **language consistency** (a reply in Urdu to an Urdu prompt scores full marks; a code-switched or English reply is penalized).
   - The judge returns JSON with scores and a one-line rationale.
   - Bias controls: the model identity is hidden, the order is randomized, and the judge also does a pairwise comparison of the final model against Instruct with both orderings.
@@ -148,8 +156,8 @@ Run a 50-step job first (`--benchmark`) to measure tokens per second on the M1 M
 - Report the mean ± 95% bootstrap CI per task and language. Manually spot-check about 15 judge decisions to validate the judge.
 
 ### 4.3 Required experiment, RQ1: Urdu proportion against English retention
-- **Controlled variable:** the Urdu share in CPT, at **50 / 70 / 80 / 90 / 100%**. 75% is the main run.
-- **Fixed:** total tokens (reduced ablation budget, e.g. 20–30 M tokens each), hyper-parameters, seed, method (LoRA for every ablation, to keep cost down).
+- **Controlled variable:** the Urdu share in CPT, at **50 / 75 / 90 / 100%** (75% is also the main run's ratio).
+- **Fixed:** total tokens (5 M each), hyper-parameters, seed and method (full fine-tuning, as in the main run).
 - **Measures:** Urdu PPL (A1 test), English PPL (FineWeb/wikitext), and optionally 0-shot English `lm-eval-harness` (ARC-Easy, HellaSwag subsets) and Urdu Belebele (`urd_Arab`).
 - **Deliverables:** a two-axis plot of Urdu PPL against English PPL across the ratios, a table and a stated conclusion that justifies the 75:25 choice. If a ratio in the 20–30% English window dominates, pick that one.
 
@@ -174,24 +182,26 @@ Collect 8–12 annotated examples:
 
 ```
 urdu-qwen-bilingual/
+├── run.py                  # one entry point: setup, stages 1-4, calibration, demo
 ├── README.md               # setup, exact commands, HF links, results table
-├── requirements.txt        # transformers, datasets, peft, trl, accelerate, datasketch, sacrebleu, gradio, wandb
-├── configs/                # cpt_full.yaml, cpt_lora.yaml, sft.yaml, ablation_*.yaml
-├── data_prep/
-│   ├── normalize.py, corpus_io.py, clean_filters.py   # reused from A1
-│   ├── near_dedup.py, decontaminate.py
-│   ├── fetch_english_replay.py, build_mixture.py
-│   └── build_sft.py
+├── requirements.txt
+├── configs/                # cpt_main, cpt_ablation, cpt_lora, sft_on_cpt, sft_on_base, sft_lora, sft_sources
+├── data_prep/              # eval prompts, fertility, Urdu corpus (near-dedup, decontamination),
+│                           # English replay, mixture builder, SFT builder; A1 normalize() reused
 ├── train/
-│   ├── cpt.py              # full or LoRA, chosen in config
-│   └── sft.py
+│   ├── device.py           # hardware detection and per-device settings
+│   ├── calibrate.py        # fastest batch size / engine -> work/hw_profile.json
+│   ├── cpt.py, cpt_mlx.py  # CPT on PyTorch (full or LoRA) and on MLX (Apple silicon)
+│   ├── sft.py              # ChatML SFT, assistant-only loss
+│   └── plot_curves.py, push_model.py
 ├── eval/
 │   ├── prompts.jsonl       # 60 frozen prompts
 │   ├── perplexity.py, generate.py, judge.py, auto_metrics.py
 │   └── aggregate.py        # tables and plots for the report
 ├── demo/app.py             # Gradio bilingual chat (also deployable as an HF Space)
-├── report/                 # LaTeX/Docx source and figures
-└── results/                # JSON metrics, loss-curve PNGs, judge outputs
+├── tests/                  # unit tests and CPU smoke tests
+├── docs/                   # this plan and the tracker
+└── work/                   # outputs: data, runs, results, figures (not committed)
 ```
 
 | # | Deliverable | Definition of done |
@@ -218,15 +228,16 @@ urdu-qwen-bilingual/
 | Week | Work | Owner |
 |---|---|---|
 | 1 | Repo skeleton; port A1 cleaning code; Qwen fertility measurement; near-dedup and decontamination; English replay fetch; mixture builder; **freeze the 60 eval prompts** | Junaid: data · Hamza: eval prompts, PPL script |
-| 2 | Throughput test; launch main CPT (75:25); baseline PPL and judge runs for Base and Instruct | Hamza: CPT · Junaid: SFT data build |
-| 3 | RQ1 ablation runs (4 extra mixes, LoRA, reduced budget); finish the SFT dataset | Both (split the GPU queues) |
+| 2 | Calibration; launch main CPT (75:25); baseline PPL and judge runs for Base and Instruct | Hamza: CPT · Junaid: SFT data build |
+| 3 | RQ1 ablation runs (4 mixes × 5 M tokens, overnight on the Mac); finish the SFT dataset | Hamza: runs · Junaid: SFT data |
 | 4 | SFT on CPT and SFT on base (RQ2); push to the Hub | Hamza: training · Junaid: judge pipeline |
 | 5 | Full evaluation, aggregation, plots, failure-case mining; Gradio demo and HF Space | Junaid: eval · Hamza: demo |
 | 6 | Report writing, README and model cards, dry-run of the demo, final reproducibility check | Both |
 
 **Risks and mitigations**
-- **Compute limits.** One Mac Studio, no CUDA. Use the fast-plan budgets, run long jobs overnight with `caffeinate`, rely on checkpoint resume, and switch the ablations to LoRA if the benchmark is slow.
-- **MPS gaps.** An op without an MPS kernel stops training. Set `PYTORCH_ENABLE_MPS_FALLBACK=1` and smoke-test each stage on a tiny budget first.
+- **Compute limits.** One Mac Studio, no CUDA. Budgets are sized to it (§0.2); long jobs run overnight with `caffeinate`, rely on checkpoint resume, and switch to LoRA (all runs) if calibration is slow.
+- **MPS gaps.** An op without an MPS kernel would stop training; `PYTORCH_ENABLE_MPS_FALLBACK=1` (set by the code) runs it on the CPU. Run the smoke tests on the Mac before the real runs.
+- **MLX engine unverified.** It is used only if calibration selects it, and a failed run falls back to PyTorch. Check its loss curves against a short PyTorch run before relying on it.
 - **Urdu SFT data quality.** This is mostly machine-translated data. Filter hard, keep the Aya human-written portion and favour quality over size.
 - **Judge bias toward English or longer answers.** Hide model identity, randomize order, run pairwise comparisons in both orderings and spot-check by hand.
 - **English forgetting larger than expected.** Raise the replay to 30% for the final model and justify it with the RQ1 curve.
@@ -253,7 +264,7 @@ urdu-qwen-bilingual/
 | Gradio/Streamlit demo | §5 |
 
 ## 8. Decisions to confirm before week 1
-1. ~~**GPU access.**~~ Decided: Mac Studio M1 Max (32 GB, MPS), full fine-tuning at fast-plan budgets (§0.1).
-2. **Judge model and API budget.** 60 prompts × 5 models × about 2 calls comes to roughly 600–1,000 calls.
+1. ~~**Compute.**~~ Decided: Mac Studio M1 Max (32 GB), full fine-tuning at the §0.2 budgets.
+2. ~~**Judge model.**~~ Decided: Gemini `gemini-2.5-flash` (free tier); about 600–1,000 calls, rate-limited to 8/min.
 3. **Course deadline**, to pin the week numbers above to real dates.
 4. HF organization or username for the Hub repos and Space.

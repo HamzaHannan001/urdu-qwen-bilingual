@@ -9,7 +9,8 @@ numpy
 pyyaml
 tqdm
 pytest
-# Stage 2: CPT (torch is preinstalled on Colab/Kaggle)
+# Stage 2: CPT. `python run.py setup` installs the right torch build (CUDA, MPS or CPU) first;
+# on Apple silicon it also installs mlx + mlx-lm (optional CPT engine), on CUDA bitsandbytes
 torch
 accelerate>=0.34
 peft>=0.13

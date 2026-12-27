@@ -1,6 +1,6 @@
 """Bilingual Urdu/English chat demo (Gradio), also deployable as a Hugging Face Space.
 
-    python demo/app.py --model runs/sft-on-cpt/final          # local checkpoint
+    python demo/app.py --model work/runs/sft-on-cpt/final         # local checkpoint
     MODEL_ID=<user>/qwen2.5-0.5b-urdu-chat python demo/app.py  # Hub model (what the Space uses)
 
 * Streams tokens as they are generated.
@@ -33,6 +33,20 @@ except ImportError:
                      "Urdu for Urdu, English for English. "
                      "آپ ایک مددگار دو لسانی معاون ہیں۔ اردو سوال کا جواب اردو میں اور انگریزی سوال کا جواب انگریزی میں دیں۔")
 
+try:
+    from train import device
+except ImportError:          # Space layout: only app.py is deployed
+    class device:            # noqa: N801  minimal stand-in for train.device
+        @staticmethod
+        def torch_device():
+            if torch.cuda.is_available():
+                return "cuda"
+            return "mps" if torch.backends.mps.is_available() else "cpu"
+
+        @staticmethod
+        def inference_dtype():
+            return torch.float32 if device.torch_device() == "cpu" else torch.float16
+
 ARABIC = re.compile(r"[؀-ۿ]")
 CSS = """
 .message, .message *, textarea { unicode-bidi: plaintext; text-align: start; }
@@ -48,10 +62,9 @@ EXAMPLES = [
 
 
 def load(path):
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    dtype = torch.float16 if device == "cuda" else torch.float32
     tok = AutoTokenizer.from_pretrained(path)
-    model = AutoModelForCausalLM.from_pretrained(path, torch_dtype=dtype).to(device).eval()
+    model = AutoModelForCausalLM.from_pretrained(path, torch_dtype=device.inference_dtype())
+    model = model.to(device.torch_device()).eval()
     return model, tok
 
 
@@ -119,7 +132,7 @@ def launch_kwargs():
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--model", default=os.environ.get("MODEL_ID", "runs/sft-on-cpt/final"))
-    p.add_argument("--share", action="store_true", help="public gradio.live link (Colab)")
+    p.add_argument("--share", action="store_true", help="temporary public gradio.live link")
     p.add_argument("--port", type=int, default=int(os.environ.get("PORT", 7860)))
     a = p.parse_args()
     model, tok = load(a.model)

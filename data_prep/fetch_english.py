@@ -28,7 +28,7 @@ def main():
     p.add_argument("--out", default="data/english")
     p.add_argument("--dataset", default="HuggingFaceFW/fineweb-edu")
     p.add_argument("--config", default="sample-10BT")
-    p.add_argument("--target-tokens", type=float, default=40e6,
+    p.add_argument("--target-tokens", type=float, default=12e6,
                    help="Qwen tokens for the train replay pool (main run needs ~25-30M)")
     p.add_argument("--heldout-docs", type=int, default=2000)
     p.add_argument("--heldout-every", type=int, default=50)

@@ -1,44 +1,46 @@
 # Bilingual (Urdu–English) Qwen2.5-0.5B: CPT + SFT
 
-CS 417 semester project, LLM Group 01. The full plan is in [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md) and progress in [`docs/TRACKER.md`](docs/TRACKER.md) (the laptop fast plan below uses smaller token budgets than it does).
+CS 417 semester project, LLM Group 01. Plan: [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md). Progress: [`docs/TRACKER.md`](docs/TRACKER.md).
 
-## Quick start: run everything on a Windows laptop GPU (fast plan)
+## Quick start
 
-`run_local.ps1` runs all four stages in order on one machine. Its settings target an 8 GB GPU
-(RTX 4070 Laptop): one sequence per step with gradient accumulation, 8-bit AdamW, bf16 and
-gradient checkpointing. It uses reduced token budgets to finish in roughly 6–8 hours of compute.
-
-| | Fast plan (this script) | Full plan (notebooks) |
-|---|---|---|
-| Main CPT | 30M tokens, 75% Urdu | 100M tokens |
-| RQ1 ablations | 4 ratios (50/75/90/100% Urdu) × 5M tokens | 6 ratios × 25M |
-| SFT (both RQ2 runs identical) | 15,000 conversations, 1 epoch | all (~55k), 2 epochs |
-| Perplexity | 200k tokens per dataset | 400k |
+One script, `run.py`, runs every stage on the machine in front of you: macOS on Apple silicon (the project machine is a Mac Studio, M1 Max, 32 GB), Linux or Windows, with an NVIDIA GPU, an Apple GPU, or only a CPU. It needs only the standard library to start, and runs every step inside `.venv`.
 
 **Prerequisites (once).**
-1. A recent NVIDIA driver, plus Python 3.12 from python.org (tick "Add python.exe to PATH") and Git.
-2. Clone this repo onto a drive with **~80 GB free**.
-3. Copy the Assignment 1 `train_data` folder (`train.txt`, `val.txt`, `test.txt`) onto the laptop.
-4. Hugging Face: accept the FLORES+ terms at https://huggingface.co/datasets/openlanguagedata/flores_plus.
-   Without them the script falls back to OPUS translation prompts.
-5. A free Gemini API key from https://aistudio.google.com for the LLM judge.
+1. Python 3.12 and Git. About **40 GB free** disk space.
+2. The Assignment 1 data: download `train_data/` (`train.txt`, `val.txt`, `test.txt`) from [Google Drive](https://drive.google.com/drive/folders/1t7yA6X2kbKrWQQKJ1jt-8OS-pPrxtR2T).
+3. Hugging Face: accept the FLORES+ terms at https://huggingface.co/datasets/openlanguagedata/flores_plus. Without them the eval set falls back to OPUS-100 translation prompts.
+4. A free Gemini API key from https://aistudio.google.com for the LLM judge (Groq, OpenAI and Anthropic keys also work).
 
-**Run** (PowerShell, in the repo folder):
-```powershell
-Set-ExecutionPolicy -Scope Process Bypass        # allow this script in the current window
-.\run_local.ps1 -Stage setup                     # venv, CUDA PyTorch, packages, GPU check (~10 min)
-.\.venv\Scripts\hf.exe auth login                # paste a Hugging Face token (read access is enough)
-$env:GEMINI_API_KEY = "<your key>"               # judge key, for this window
-.\run_local.ps1 -A1 D:\data\train_data           # all stages; outputs go to .\work
+**Run** (from the repo folder):
+```bash
+python3 run.py setup                          # .venv, PyTorch for this hardware, packages, device check (~10 min)
+.venv/bin/hf auth login                       # Hugging Face token (read access is enough)
+export GEMINI_API_KEY=<your key>              # judge key (Windows PowerShell: $env:GEMINI_API_KEY="<key>")
+python3 run.py all --a1 ~/data/train_data     # every stage; outputs go to ./work
 ```
-- To run one stage at a time, add `-Stage stage1` (or `stage2`, `stage3`, `stage4`).
-- To print the commands without running them, add `-DryRun`.
-- After any interruption, re-run the same command. Finished steps are skipped and training resumes from its last checkpoint.
-- If Stage 2 runs out of GPU memory, add `-Lora`. Use it for every stage, so the RQ2 runs stay identical.
-- If the free Gemini quota runs out mid-judge, re-run `-Stage stage4` later. Finished judgements are cached.
+- One stage at a time: `python3 run.py stage1 --a1 <dir>`, then `stage2`, `stage3`, `stage4`. `python3 run.py demo` starts the chat demo.
+- `python3 run.py check` shows the device and the settings training will use; `--dry-run` prints the commands without running them.
+- After any interruption, re-run the same command: finished steps are skipped and training resumes from its last checkpoint.
+- If the free judge quota runs out, re-run `stage4` later; finished judgements are cached.
+- On a Mac, keep it awake during long runs: `caffeinate -dims python3 run.py all --a1 <dir>`.
 
-Keep the laptop plugged in, on the best-performance power mode, with sleep turned off. State
-the reduced budgets in the report.
+**Budgets** (the adopted plan; state them in the report):
+
+| | Budget |
+|---|---|
+| Main CPT | 30M tokens, 75% Urdu / 25% English |
+| RQ1 ablations | 4 Urdu ratios (50/75/90/100%) × 5M tokens |
+| SFT (both RQ2 runs identical) | 15,000 conversations, 1 epoch |
+| Perplexity | 200k tokens per dataset |
+
+## Hardware: one code path, tuned per machine
+
+- **Device layer (`train/device.py`).** Detects CUDA, Apple MPS or CPU and fills every hardware setting left as `auto` in the configs: precision (bf16/fp16 on CUDA, fp32 on MPS and CPU), optimizer (fused AdamW on CUDA, 8-bit AdamW on GPUs under 12 GB, plain AdamW elsewhere), per-device batch size and dataloader workers. Evaluation and the demo use the same layer (fp16 inference on Apple GPUs). Ops without a Metal kernel fall back to the CPU (`PYTORCH_ENABLE_MPS_FALLBACK=1`).
+- **Calibration (`train/calibrate.py`).** Before the first CPT run, `run.py stage2` benchmarks PyTorch at increasing batch sizes (each trial in its own process, so running out of memory is harmless), keeps the fastest, and saves it to `work/hw_profile.json`. Training reads that profile; explicit config values always win. Re-run with `python3 run.py calibrate`.
+- **MLX engine on Apple silicon (`train/cpt_mlx.py`).** On a Mac with `mlx-lm` installed, calibration also benchmarks a CPT engine written on Apple's MLX framework and selects it only if it is at least 1.5× faster than PyTorch. It reads the same data and configs and writes the same outputs (Hugging Face weights, summaries, loss logs), so later stages don't care which engine ran. If an MLX run fails, `run.py` retries it with PyTorch. *Status: not yet verified on a Mac (see `docs/TRACKER.md`).*
+- **The optimisation recipe never changes with the hardware.** The global batch is fixed (131k tokens for CPT, 64 conversations for SFT) and gradient accumulation absorbs whatever per-device batch the machine uses.
+- `--lora` switches CPT and both SFT runs to LoRA (always PyTorch) if full fine-tuning is too slow; use it for all runs or none.
 
 ## Stage 1: data curation (implemented)
 
@@ -53,29 +55,22 @@ the reduced budgets in the report.
 
 **Order matters:** step 1 comes first. The eval prompts are the decontamination reference for steps 3, 4 and 6.
 
-### Run (Colab / Kaggle, from the repo root)
+### Commands
 
-Use `notebooks/stage1_data.ipynb`, or run these commands directly. `A1` is the folder holding the Assignment 1 `train.txt`, `val.txt` and `test.txt` (the shared Drive `train_data/`: https://drive.google.com/drive/folders/1t7yA6X2kbKrWQQKJ1jt-8OS-pPrxtR2T).
+`python3 run.py stage1 --a1 <dir>` runs these steps in order (each is skipped once its output exists). Run them directly inside `.venv` to change a setting:
 
 ```bash
-pip install -r requirements.txt
-huggingface-cli login            # FLORES+ is gated: accept its terms on the Hub first
-
 python -m data_prep.build_eval_prompts                       # --translation-source opus if no FLORES access
-python -m data_prep.measure_fertility --input $A1/test.txt --train-file $A1/train.txt \
-       --a1-code-dir ../submission/submission/Code --a1-tokenizer ../submission/submission/Tokenizer/tokenizer.json
-python -m data_prep.prepare_urdu --a1-dir $A1
-python -m data_prep.fetch_english --target-tokens 40e6
-python -m data_prep.build_mixture --build-val
-python -m data_prep.build_mixture --urdu-ratio 0.75 --total-tokens 100e6          # main CPT run
-for r in 0.5 0.7 0.8 0.9 1.0; do                                                  # RQ1 ablations
-  python -m data_prep.build_mixture --urdu-ratio $r --total-tokens 25e6
+python -m data_prep.measure_fertility --input $A1/test.txt --train-file $A1/train.txt --output work/data/reports/fertility.json
+python -m data_prep.prepare_urdu --a1-dir $A1 --out work/data/urdu
+python -m data_prep.fetch_english --out work/data/english --target-tokens 12e6
+python -m data_prep.build_mixture --data-root work/data --build-val
+python -m data_prep.build_mixture --data-root work/data --urdu-ratio 0.75 --total-tokens 30e6       # main CPT run
+for r in 0.5 0.75 0.9 1.0; do                                                                     # RQ1 ablations
+  python -m data_prep.build_mixture --data-root work/data --urdu-ratio $r --total-tokens 5e6
 done
-python -m data_prep.build_mixture --urdu-ratio 0.75 --total-tokens 25e6           # 75% point at ablation budget
-python -m data_prep.build_sft --a1-test $A1/test.txt
+python -m data_prep.build_sft --out work/data/sft --a1-test $A1/test.txt
 ```
-
-Set the token budgets (100M main, 25M ablation) from the fertility report and the measured GPU throughput.
 
 ### Key design decisions
 - **A1 corpus reused as-is.** A1 already did HTML removal, mojibake repair, NFC normalization, the Urdu letter fold, the language filter and exact dedup. Stage 1 adds the pieces A1 lacked: MinHash near-dedup (5-word shingles, Jaccard ≥ 0.8), removal of train documents that near-duplicate val/test documents, and 13-gram decontamination against the eval set.
@@ -94,24 +89,26 @@ Set the token budgets (100M main, 25M ablation) from the fertility report and th
 | Piece | File |
 |---|---|
 | Trainer script (full fine-tuning or LoRA, dual Urdu/English eval, auto-resume, benchmark mode) | `train/cpt.py` |
-| Configs | `configs/cpt_main.yaml` (75% Urdu, 100M tokens), `cpt_ablation.yaml` (RQ1, 25M tokens), `cpt_lora.yaml` (fallback) |
+| MLX engine for Apple silicon (same inputs and outputs) | `train/cpt_mlx.py` |
+| Device layer and calibration | `train/device.py`, `train/calibrate.py` |
+| Configs | `configs/cpt_main.yaml` (75% Urdu, 30M tokens), `cpt_ablation.yaml` (RQ1, 5M tokens), `cpt_lora.yaml` (LoRA variant) |
 | Loss curves and RQ1 PPL table | `train/plot_curves.py` |
-| GPU notebook | `notebooks/stage2_cpt.ipynb` |
 
 ```bash
-python -m train.cpt --config configs/cpt_main.yaml --benchmark 20        # tokens/s, peak memory, hours per budget
-python -m train.cpt --config configs/cpt_main.yaml --data-root data --runs-root runs
-python -m train.cpt --config configs/cpt_ablation.yaml --set train_dir=mixtures/u50_25M run_name=abl-u50
-python -m train.plot_curves runs/abl-u* --out figures/rq1.png --rq1-table figures/rq1.md
+python -m train.calibrate --data-root work/data --out work/hw_profile.json   # fastest settings for this machine
+python -m train.cpt --config configs/cpt_main.yaml --data-root work/data --runs-root work/runs --benchmark 20
+python -m train.cpt --config configs/cpt_main.yaml --data-root work/data --runs-root work/runs --profile work/hw_profile.json
+python -m train.cpt --config configs/cpt_ablation.yaml --data-root work/data --runs-root work/runs --set train_dir=mixtures/u50_5M run_name=abl-u50
+python -m train.plot_curves work/runs/abl-u* --out work/figures/rq1.png --rq1-table work/figures/rq1.md
 ```
 
 Design notes:
-- **Full fine-tuning is the default.** A 0.5B model fits a 16 GB T4 with gradient checkpointing at a per-device batch of 4. The 151k-vocab logits, not the weights, set the memory limit. If memory runs out, use `optim=adamw_bnb_8bit` or `per_device_batch_size=2`.
-- **LoRA is a fallback and trains no embeddings.** Qwen2.5-0.5B ties its input and output embeddings. Training only the input copy through `modules_to_save` would silently untie them and break saving and merging. Full fine-tuning updates the shared matrix correctly.
-- **Fixed global batch.** It is set as `tokens_per_step` (131k); gradient accumulation is derived from the GPU count. The same config therefore gives the same optimisation on 1×T4, 2×T4 or an A100.
+- **Full fine-tuning is the default.** Weights, gradients and Adam state of the 0.5B model take about 8 GB; with gradient checkpointing it fits the M1 Max's 32 GB comfortably. The 151k-vocab logits, not the weights, set the batch-size limit, which calibration finds automatically.
+- **LoRA (`--lora`) trains no embeddings.** Qwen2.5-0.5B ties its input and output embeddings. Training only the input copy through `modules_to_save` would silently untie them and break saving and merging. Full fine-tuning updates the shared matrix correctly.
+- **Fixed global batch.** It is set as `tokens_per_step` (131k; 64k for the 5M-token ablations); gradient accumulation is derived from the per-device batch and device count, so every machine runs the same optimisation.
 - **No masking of `<|endoftext|>`.** Qwen's pad token *is* its EOS token, so the stock LM collator would mask every document separator. `train.cpt.collate` copies the labels unchanged; the blocks are fully packed, so there is no padding.
 - **Separate validation losses.** Urdu loss (A1 `val`) and English loss (held-out FineWeb-Edu) are logged separately, plus a step-0 evaluation, so each run records Urdu fluency before and after CPT and any English forgetting.
-- **Restartable runs.** Runs resume from the newest checkpoint, and step-0 metrics are saved immediately. Point `--runs-root` at Drive and a disconnect costs at most `save_steps`.
+- **Restartable runs.** Runs resume from the newest checkpoint, and step-0 metrics are saved immediately, so an interruption costs at most `save_steps`. Only the newest checkpoint is kept, and it is deleted once `final/` is saved (bf16).
 - **Works on transformers 4.46+ and 5.x.** Warmup is passed as integer steps because 5.x removed `warmup_ratio`.
 
 ## Stage 3: supervised fine-tuning (implemented)
@@ -119,21 +116,19 @@ Design notes:
 | Piece | File |
 |---|---|
 | SFT trainer (ChatML, assistant-only loss, dual eval, auto-resume, benchmark mode) | `train/sft.py` |
-| Configs | `configs/sft_on_cpt.yaml` (final model), `sft_on_base.yaml` (RQ2 control, inherits everything else), `sft_lora.yaml` (fallback) |
+| Configs | `configs/sft_on_cpt.yaml` (final model), `sft_on_base.yaml` (RQ2 control, inherits everything else), `sft_lora.yaml` (LoRA variant) |
 | Hub upload with generated model card | `train/push_model.py` |
-| GPU notebook | `notebooks/stage3_sft.ipynb` |
 
 ```bash
-python -m train.sft --config configs/sft_on_cpt.yaml --set model_name_or_path=runs/cpt-u75-100M/final --benchmark 20
-python -m train.sft --config configs/sft_on_cpt.yaml --set model_name_or_path=runs/cpt-u75-100M/final
-python -m train.sft --config configs/sft_on_base.yaml
-python -m train.plot_curves runs/sft-on-cpt runs/sft-on-base --out figures/sft_curves.png
+python -m train.sft --config configs/sft_on_cpt.yaml --data-root work/data --runs-root work/runs --set model_name_or_path=work/runs/cpt-u75-30M/final
+python -m train.sft --config configs/sft_on_base.yaml --data-root work/data --runs-root work/runs
+python -m train.plot_curves work/runs/sft-on-cpt work/runs/sft-on-base --out work/figures/sft_curves.png
 ```
 
 Design notes:
 - **Loss on assistant tokens only, without trl.** `render_chatml` reproduces Qwen's ChatML template character for character (a test checks it), and character offsets mark the assistant spans. Labels cover each assistant reply and its closing `<|im_end|>`, so the model learns to stop. A plain `Trainer` keeps resume, callbacks and benchmarking identical to Stage 2 and avoids trl/transformers version conflicts.
 - **RQ2 fairness by construction.** `sft_on_base.yaml` inherits from `sft_on_cpt.yaml` and changes only the starting model and the run name: same data, order, hyper-parameters and seed.
-- **Fixed global batch of 64 conversations, 2 epochs, LR 2e-5 (cosine, 3% warmup).** Length-grouped sampling reduces padding (`group_by_length` on 4.x, `train_sampling_strategy` on 5.x). NEFTune is one flag (`neftune_noise_alpha=5`) for the optional ablation.
+- **Fixed global batch of 64 conversations, 1 epoch over a fixed 15k-conversation subset, LR 2e-5 (cosine, 3% warmup).** Length-grouped sampling reduces padding (`group_by_length` on 4.x, `train_sampling_strategy` on 5.x). NEFTune is one flag (`neftune_noise_alpha=5`) for the optional ablation.
 - **Chat-ready checkpoint.** `final/` stops at `<|im_end|>` (generation config and tokenizer EOS), uses greedy decoding with repetition penalty 1.1, and `sft_summary.json` stores four sample replies for a quick check.
 
 ## Stage 4: evaluation, ablations and demo (implemented)
@@ -146,34 +141,47 @@ Design notes:
 | LLM judge: rubric scores, pairwise both orders, spot-check sheet | `eval/judge.py` |
 | Tables, figures, RQ1 trade-off, RQ2 significance, failure-case candidates | `eval/aggregate.py` |
 | Gradio chat demo (streaming, RTL, Urdu normalisation; Space-ready) | `demo/app.py` |
-| GPU notebook | `notebooks/stage4_eval.ipynb` |
 
 ```bash
-python -m eval.perplexity --model base=Qwen/Qwen2.5-0.5B --model sft-on-cpt=runs/sft-on-cpt/final \
-    --dataset ur=data/urdu/test.jsonl.gz --dataset en_fineweb=data/english/heldout.jsonl.gz --dataset en_wikitext=hf:wikitext
-python -m eval.generate --model sft-on-cpt=runs/sft-on-cpt/final --model instruct=Qwen/Qwen2.5-0.5B-Instruct
-python -m eval.generate --model base=Qwen/Qwen2.5-0.5B --mode fewshot
-python -m eval.auto_metrics
-python -m eval.judge pointwise --models sft-on-cpt sft-on-base instruct     # needs: ant auth login (or ANTHROPIC_API_KEY)
-python -m eval.judge pairwise --pair sft-on-cpt:instruct --pair sft-on-cpt:sft-on-base
-python -m eval.judge spotcheck --n 15
-python -m eval.aggregate --rq1-models abl-u50 abl-u70 abl-u75 abl-u80 abl-u90 abl-u100
-python demo/app.py --model runs/sft-on-cpt/final
+python -m eval.perplexity --model base=Qwen/Qwen2.5-0.5B --model sft-on-cpt=work/runs/sft-on-cpt/final --out work/results/ppl \
+    --dataset ur=work/data/urdu/test.jsonl.gz --dataset en_fineweb=work/data/english/heldout.jsonl.gz --dataset en_wikitext=hf:wikitext
+python -m eval.generate --out work/results/generations --model sft-on-cpt=work/runs/sft-on-cpt/final --model instruct=Qwen/Qwen2.5-0.5B-Instruct
+python -m eval.generate --out work/results/generations --model base=Qwen/Qwen2.5-0.5B --mode fewshot
+python -m eval.auto_metrics --gens work/results/generations --out work/results/auto_metrics.json
+python -m eval.judge pointwise --backend gemini --rpm 8 --models sft-on-cpt sft-on-base instruct --gens work/results/generations --out work/results/judge
+python -m eval.judge pairwise --backend gemini --rpm 8 --pair sft-on-cpt:instruct --pair sft-on-cpt:sft-on-base --gens work/results/generations --out work/results/judge
+python -m eval.judge spotcheck --n 15 --gens work/results/generations --out work/results/judge
+python -m eval.aggregate --results work/results --rq1-models abl-u50 abl-u75 abl-u90 abl-u100
+python demo/app.py --model work/runs/sft-on-cpt/final
 ```
-Everything writes to `results/`. Each step skips work already saved there, so an interrupted session resumes where it stopped.
+`python3 run.py stage4` runs all of this. Everything writes to `work/results/`. Each step skips work already saved there, so an interrupted session resumes where it stopped.
 
 Design notes:
 - **Perplexity is computed over every token exactly once.** Windows of 1,024 tokens advance by 512, so each scored token has at least 512 tokens of context. Document separators are not scored, which makes bits per byte (NLL / ln 2 / UTF-8 bytes) exact and comparable with the A1 tokenizer analysis. A test checks the strided sum against a single forward pass.
-- **The judge is `claude-opus-5-5` for every run.** Its reply is constrained to a JSON schema (`output_config.format`), so no output parsing is needed. Model names are hidden from it, and pairwise comparisons run in both orders; only order-consistent preferences count as clean wins. Results are cached per (judge, prompt, response), and each command prints token usage and an estimated cost. Opus 5.5 does not accept a temperature setting, so there is no "temperature 0" option. A fixed model, a fixed rubric, the schema and the cache keep scores reproducible instead. Server-side refusal fallbacks are on; any judgement served by a fallback model is recorded in `served_by`. Pass `--no-fallbacks` to disable them.
+- **One judge model for every run.** `run.py` uses the first key it finds: Gemini (`gemini-2.5-flash`, free tier, rate-limited to 8 requests/min), Groq (`llama-3.3-70b-versatile`), OpenAI (`gpt-4.1`) or Anthropic (`claude-opus-5-5`). Name the judge in the report and keep it fixed across models. Replies are constrained to a JSON schema (with a JSON-mode fallback). Model names are hidden from the judge, and pairwise comparisons run in both orders; only order-consistent preferences count as clean wins. Results are cached per (judge, prompt, response), so an interrupted run resumes, and each command prints token usage and an estimated cost.
 - **ROUGE-L is our own.** `rouge_score`'s default tokenizer deletes non-ASCII characters and would score every Urdu summary as 0, so ROUGE-L is computed over Unicode word tokens instead.
 - **Statistics:** results are reported as mean ± 95% bootstrap CI per task × language. RQ2 uses a paired bootstrap and a Wilcoxon signed-rank test over prompt-level scores. Failure candidates (code-switching, Roman Urdu, loops, truncation, low correctness, Arabic letter variants, English forgetting) are auto-flagged for manual annotation.
 - **`--backend mock`** runs the whole judge pipeline offline, without API calls, for tests.
 
-### Tests
+## Tests
 ```bash
-python -m pytest -q tests/test_stage1.py tests/test_stage2.py tests/test_stage34.py   # unit tests
-PY=python bash tests/smoke_stage1.sh .smoke               # end-to-end on a fake 2k-doc corpus (CPU, small downloads)
-PY=python bash tests/smoke_stage2.sh .smoke               # tiny random Qwen2 on the smoke mixtures (CPU, ~3 min)
-PY=python bash tests/smoke_stage34.sh .smoke              # SFT, eval, mock judge, aggregation, demo (CPU)
+.venv/bin/python -m pytest -q tests/                              # unit tests (device layer, configs, ChatML, metrics, ...)
+PY=.venv/bin/python bash tests/smoke_stage1.sh .smoke             # end-to-end on a fake 2k-doc corpus (CPU, small downloads)
+PY=.venv/bin/python bash tests/smoke_stage2.sh .smoke             # tiny random Qwen2: CPT, resume, LoRA, benchmark, calibration
+PY=.venv/bin/python bash tests/smoke_stage34.sh .smoke            # SFT, eval, mock judge, aggregation, model card
+```
+The smoke tests run on any device, so on the Mac they also exercise MPS.
+
+## Repository layout
+```
+run.py               one entry point: setup, stages 1-4, calibration, demo
+configs/             CPT and SFT configs (hardware keys `auto`)
+data_prep/           Stage 1: eval prompts, fertility, Urdu corpus, English replay, mixtures, SFT data
+train/               device layer, calibration, CPT (PyTorch + MLX), SFT, loss curves, Hub upload
+eval/                perplexity, generation, automatic metrics, LLM judge, aggregation
+demo/                Gradio chat app (Hugging Face Space-ready)
+tests/               unit tests and CPU smoke tests
+docs/                project plan and progress tracker
+work/                all outputs (data, runs, results, figures, hw_profile.json); not committed
 ```
 On Windows, set `HF_DATASETS_CACHE` to a short path (e.g. `C:/hfds`). Otherwise the datasets lock-file names can exceed the 260-character path limit.

@@ -1,8 +1,9 @@
 """Shared helpers for Stage 4: model specs, loading, prompt files."""
 import os
 
-import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
+
+from train import device
 
 
 def parse_specs(specs):
@@ -18,14 +19,12 @@ def parse_specs(specs):
 
 
 def device_and_dtype():
-    if torch.cuda.is_available():
-        return "cuda", (torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16)
-    return "cpu", torch.float32
+    return device.torch_device(), device.inference_dtype()
 
 
 def load(path, padding_side="right"):
-    device, dtype = device_and_dtype()
+    dev, dtype = device_and_dtype()
     tok = AutoTokenizer.from_pretrained(path, padding_side=padding_side)
     model = AutoModelForCausalLM.from_pretrained(path, torch_dtype=dtype, attn_implementation="sdpa")
-    model.to(device).eval()
+    model.to(dev).eval()
     return model, tok

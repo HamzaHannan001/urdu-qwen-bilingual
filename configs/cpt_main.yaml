@@ -1,15 +1,14 @@
-# Main CPT run: Qwen2.5-0.5B, 75% Urdu / 25% English, ~100M tokens, full fine-tuning.
+# Main CPT run: Qwen2.5-0.5B, 75% Urdu / 25% English, 30M tokens, full fine-tuning.
 # Paths are relative to --data-root / --runs-root given on the command line.
-run_name: cpt-u75-100M
+run_name: cpt-u75-30M
 model_name_or_path: Qwen/Qwen2.5-0.5B
-train_dir: mixtures/u75_100M
+train_dir: mixtures/u75_30M
 eval_dirs:                    # separate curves: Urdu fluency vs English forgetting
   ur: mixtures/val_ur
   en: mixtures/val_en
-eval_max_blocks: 250          # per eval set (x1024 tokens); keeps each eval ~1-2 min on a T4
+eval_max_blocks: 100          # per eval set (x1024 tokens)
 
 method: full                  # full | lora
-# Full FT of 0.5B fits a 16 GB T4 with gradient checkpointing (+ 8-bit Adam if needed).
 # LoRA trains only adapters on the linear layers; embeddings stay frozen because
 # Qwen2.5-0.5B ties input/output embeddings (see README, Stage 2).
 lora:
@@ -18,25 +17,28 @@ lora:
   dropout: 0.05
   target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
 
-# Optimisation
+# Optimisation (identical on every machine: the global batch is fixed in tokens)
 tokens_per_step: 131072       # global batch = 128 x 1024; grad accumulation is derived from it
-per_device_batch_size: 4      # 151k-vocab logits are large: 4 x 1024 is safe on 16 GB
-learning_rate: 3.0e-5         # LoRA: use ~2e-4
+learning_rate: 3.0e-5         # LoRA: ~2e-4 (cpt_lora.yaml)
 lr_scheduler: cosine
 min_lr_ratio: 0.1             # cosine decays to 10% of peak (cosine_with_min_lr)
 warmup_ratio: 0.02
 weight_decay: 0.1
 max_grad_norm: 1.0
-optim: adamw_torch            # adamw_bnb_8bit saves ~3 GB (needs bitsandbytes)
-precision: auto               # auto -> bf16 if supported (A100/L4), else fp16 (T4/P100)
 gradient_checkpointing: true
 seed: 42
+
+# Hardware: `auto` = calibrated profile (train.calibrate) or per-device defaults (train/device.py)
+precision: auto               # cuda: bf16/fp16, mps/cpu: fp32
+optim: auto                   # cuda: fused AdamW (8-bit under 12 GB), mps/cpu: AdamW
+per_device_batch_size: auto
+dataloader_num_workers: auto
 
 # Logging / checkpoints
 logging_steps: 10
 eval_steps: 50
 save_steps: 50
-save_total_limit: 1          # ~6 GB per checkpoint on Drive; deleted once final/ is saved
+save_total_limit: 1           # ~6 GB per checkpoint; deleted once final/ is saved
 report_to: tensorboard        # or wandb
 eval_before_training: true    # logs step-0 val loss = "before CPT" reference
 

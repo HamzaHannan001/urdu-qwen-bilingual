@@ -9,9 +9,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def test_config_inheritance_and_overrides():
     cfg = load_config(os.path.join(ROOT, "configs/cpt_ablation.yaml"),
-                      ["train_dir=mixtures/u50_25M", "lora.r=16", "learning_rate=1e-4"])
+                      ["train_dir=mixtures/u50_5M", "lora.r=16", "learning_rate=1e-4"])
     assert cfg["model_name_or_path"] == "Qwen/Qwen2.5-0.5B"   # inherited from cpt_main
-    assert cfg["train_dir"] == "mixtures/u50_25M" and cfg["eval_steps"] == 25
+    assert cfg["train_dir"] == "mixtures/u50_5M" and cfg["eval_steps"] == 20 and cfg["tokens_per_step"] == 65536
     assert cfg["lora"]["r"] == 16 and cfg["lora"]["alpha"] == 128  # nested override keeps siblings
     assert cfg["learning_rate"] == 1e-4
 
@@ -44,8 +44,42 @@ def test_lora_merged(work):
 
 def test_benchmark(work):
     b = _summary(work, "tiny-full-benchmark")["benchmark"]
-    assert b["tokens_per_sec"] > 0 and "100M" in b["projected_hours"]
+    assert b["tokens_per_sec"] > 0 and "30M" in b["projected_hours"]
 
 
 def test_plot(work):
     assert os.path.exists(os.path.join(work, "figs/curves.png"))
+
+
+def test_device_resolve_fills_auto_only():
+    from train import device
+    cfg, src = device.resolve({"precision": "auto", "optim": "adamw_torch", "per_device_batch_size": 3}, "cpt",
+                              profile={})
+    assert src == {"precision": "default", "optim": "config", "per_device_batch_size": "config",
+                   "dataloader_num_workers": "default"}
+    assert cfg["optim"] == "adamw_torch" and cfg["per_device_batch_size"] == 3
+    assert cfg["precision"] in ("bf16", "fp16", "fp32")
+
+
+def test_device_resolve_uses_matching_profile():
+    from train import device
+    prof = {"device": {"kind": device.kind()}, "cpt": {"per_device_batch_size": 7, "precision": "fp32"}}
+    cfg, src = device.resolve({"per_device_batch_size": "auto", "precision": "auto"}, "cpt", profile=prof)
+    assert cfg["per_device_batch_size"] == 7 and src["per_device_batch_size"] == "profile"
+    other = {"device": {"kind": "not-this-machine"}, "cpt": {"per_device_batch_size": 7}}
+    cfg, src = device.resolve({"per_device_batch_size": "auto"}, "cpt", profile=other)
+    assert src["per_device_batch_size"] == "default"    # a profile from another machine is ignored
+
+
+def test_default_tables():
+    from train import device
+    assert device.default_batch_size("cpt", "mps", 32) == 4
+    assert device.default_batch_size("cpt", "cuda", 8) == 1
+    assert device.default_optim("mps") == "adamw_torch"
+    assert device.default_precision("mps") == "fp32" and device.default_workers("mps") == 0
+
+
+def test_calibration_profile(work):
+    prof = json.load(open(os.path.join(work, "hw_profile.json")))
+    assert prof["cpt"]["engine"] == "torch" and prof["cpt"]["per_device_batch_size"] in (1, 2)
+    assert prof["cpt"]["tokens_per_sec"] > 0 and prof["trials"]["cpt"]

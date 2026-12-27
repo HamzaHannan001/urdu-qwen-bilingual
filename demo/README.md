@@ -10,7 +10,7 @@ pinned: false
 
 # Bilingual Urdu–English chat demo
 
-Local: `python demo/app.py --model runs/sft-on-cpt/final` (add `--share` on Colab for a public link).
+Local: `python run.py demo`, or `python demo/app.py --model work/runs/sft-on-cpt/final` (`--share` gives a temporary public link).
 
 Deploy as a Space:
 1. Create a Gradio Space and upload `demo/app.py`, `demo/requirements.txt`, this `README.md`
