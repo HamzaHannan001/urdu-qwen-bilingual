@@ -1,5 +1,6 @@
 # Stage 1: data
 datasets>=3.0
+pyarrow
 transformers>=4.46
 huggingface_hub>=0.26
 jinja2>=3.1

@@ -17,6 +17,7 @@ import random
 
 from data_prep.common import clean_text, read_jsonl, write_jsonl, write_json
 from data_prep import sources
+from data_prep.prompts import validate_prompts
 
 SUM_TEMPLATES = {
     "ur": "درج ذیل خبر کا دو سے تین جملوں میں خلاصہ لکھیں:\n\n{text}",
@@ -86,6 +87,7 @@ def main():
         rows += pick_xlsum("english", "en", a.per_cell, rng)
     rows += pick_translation(a.per_cell, rng, a.translation_source)
 
+    validate_prompts(rows, smoke=a.skip_english_xlsum, per_cell=a.per_cell)
     n = write_jsonl(a.output, rows)
     counts = {}
     for r in rows:

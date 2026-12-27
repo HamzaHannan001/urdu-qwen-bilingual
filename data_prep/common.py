@@ -53,7 +53,7 @@ def detect_lang(text: str) -> str:
 
 
 def matches_lang(text: str, lang: str, role: str = "answer") -> bool:
-    """Language check used for SFT rows (looser than detect_lang).
+    """General language check for evaluation and SFT prompts.
 
     Urdu answers may embed English names/terms (e.g. "آشر (Usher)"), so >= 50% Arabic-script
     letters is enough. Urdu prompts may quote English text to translate or discuss, so
@@ -63,6 +63,11 @@ def matches_lang(text: str, lang: str, role: str = "answer") -> bool:
     if lang == "ur":
         return ar >= (0.5 if role == "answer" else 0.3)
     return ar <= (0.05 if role == "answer" else 0.2) and script_ratio(text, LATIN) >= 0.7
+
+
+def matches_sft_answer(text: str, lang: str) -> bool:
+    """Use the plan's stricter Urdu script threshold when selecting training answers."""
+    return script_ratio(text) >= 0.65 if lang == "ur" else matches_lang(text, lang)
 
 
 def is_urdu(text: str) -> bool:

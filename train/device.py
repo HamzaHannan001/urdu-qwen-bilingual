@@ -14,6 +14,7 @@ are filled from, in order: the calibrated hardware profile (train.calibrate, fil
 import json
 import os
 import platform
+import sys
 
 # Must be set before torch initialises MPS: ops without a Metal kernel fall back to the CPU
 # instead of stopping the run.
@@ -130,24 +131,32 @@ def _has_bitsandbytes():
 
 # ---- profile + config resolution -----------------------------------------------------------------
 
+def _matching_profile(profile: dict, current: dict) -> dict:
+    """A batch size measured on another chip or memory tier may exhaust this one."""
+    previous = profile.get("device", {})
+    for key in ("kind", "name", "memory_gb", "count"):
+        if previous.get(key) is not None and previous[key] != current.get(key):
+            print(f"warning: hardware profile {key} differs from this machine; ignoring it", file=sys.stderr)
+            return {}
+    return profile
+
+
 def load_profile(path=None):
     path = path or os.environ.get("HW_PROFILE")
     if path and os.path.exists(path):
         with open(path, encoding="utf-8") as f:
-            return json.load(f)
+            return _matching_profile(json.load(f), describe())
     return {}
 
 
 def resolve(cfg, stage, profile=None):
     """Fill `auto` (or missing) hardware keys in cfg. Returns (cfg, sources) where sources says
     where each value came from: config, profile or default."""
-    profile = load_profile() if profile is None else profile
-    k = kind()
-    if profile and profile.get("device", {}).get("kind") not in (None, k):
-        print(f"warning: hardware profile is for {profile['device'].get('kind')}, this machine is {k}; ignoring it")
-        profile = {}
-    prof = (profile or {}).get(stage, {})
-    mem = describe().get("memory_gb")
+    current = describe()
+    profile = load_profile() if profile is None else _matching_profile(profile, current)
+    k = current["kind"]
+    prof = profile.get(stage, {})
+    mem = current.get("memory_gb")
     defaults = {"precision": default_precision(k), "optim": default_optim(k, mem),
                 "per_device_batch_size": default_batch_size(stage, k, mem), "dataloader_num_workers": default_workers(k)}
     out, sources = dict(cfg), {}
@@ -211,6 +220,10 @@ def peak_memory_gb():
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--cpt-engine":
+        profile = load_profile(sys.argv[2])
+        print(profile.get("cpt", {}).get("engine", "torch"))
+        sys.exit(0)
     info = describe()
     print(json.dumps(info, indent=2))
     for stage in ("cpt", "sft"):

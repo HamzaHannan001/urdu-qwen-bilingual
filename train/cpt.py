@@ -30,6 +30,7 @@ from transformers.trainer_utils import get_last_checkpoint
 
 from train import device
 from train.config import load_config
+from train.run_state import prepare_run
 
 
 def collate(features):
@@ -125,15 +126,10 @@ def main():
     p.add_argument("--profile", default=None, help="hardware profile from train.calibrate (default: $HW_PROFILE)")
     a = p.parse_args()
     cfg, hw_sources = device.resolve(load_config(a.config, a.set), "cpt", device.load_profile(a.profile))
-    done = os.path.join(a.runs_root, cfg['run_name'], 'final', 'config.json')
-    # finished and checkpoints cleaned up -> nothing to resume; skip instead of silently retraining
-    if (not a.benchmark and os.path.exists(done) and not cfg.get('retrain', False)
-            and get_last_checkpoint(os.path.dirname(os.path.dirname(done))) is None):
-        print(f"{cfg['run_name']} is already finished ({os.path.dirname(done)}); skipping. "
-              "Add --set retrain=true to train it again from scratch.")
-        return
-
+    out_dir = os.path.join(a.runs_root, cfg["run_name"] + ("-benchmark" if a.benchmark else ""))
     world = int(os.environ.get("WORLD_SIZE", 1))
+    if not a.benchmark and not prepare_run(out_dir, cfg, a.data_root, stage="cpt", engine="torch", world_size=world):
+        return
     train = load_from_disk(os.path.join(a.data_root, cfg["train_dir"]))
     seq_len = len(train[0]["input_ids"])
     per_step = cfg["per_device_batch_size"] * seq_len * world
@@ -144,7 +140,6 @@ def main():
         ds = load_from_disk(os.path.join(a.data_root, d))
         evals[name] = ds.select(range(min(len(ds), cfg.get("eval_max_blocks", len(ds)))))
 
-    out_dir = os.path.join(a.runs_root, cfg["run_name"] + ("-benchmark" if a.benchmark else ""))
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "resolved_config.json"), "w") as f:
         json.dump({**cfg, "grad_accum": accum, "tokens_per_step": tokens_per_step, "world_size": world,

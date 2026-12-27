@@ -15,16 +15,26 @@ Outputs a `datasets` folder with one int32 `input_ids` column plus stats.json.
 """
 import argparse
 import os
+from pathlib import Path
 
 import numpy as np
-from datasets import Sequence, Value, concatenate_datasets, load_dataset, load_from_disk
+import pyarrow as pa
+import pyarrow.compute as pc
+from datasets import Dataset, Sequence, Value, concatenate_datasets, load_dataset, load_from_disk
 from transformers import AutoTokenizer
 
+from artifacts import file_digest
 from data_prep.common import BASE_MODEL, write_json
 
 
 def tokenized(jsonl, cache, tok, num_proc):
+    if not os.path.isfile(jsonl):
+        raise FileNotFoundError(f"Missing {jsonl}. Rebuild Stage 1 with separate English validation and test sets.")
+    identity = Path(cache, "source.sha256")
+    source = file_digest(jsonl)
     if os.path.exists(cache):
+        if not identity.is_file() or identity.read_text() != source:
+            raise SystemExit(f"Unverified or changed tokenization input {jsonl}. Use a fresh data root.")
         return load_from_disk(cache)
     ds = load_dataset("json", data_files=jsonl, split="train")
     eos = tok.eos_token_id if tok.eos_token_id is not None else tok.convert_tokens_to_ids("<|endoftext|>")
@@ -38,6 +48,7 @@ def tokenized(jsonl, cache, tok, num_proc):
                 desc=f"tokenize {os.path.basename(jsonl)}")
     ds = ds.cast_column("input_ids", Sequence(Value("int32")))
     ds.save_to_disk(cache)
+    identity.write_text(source)
     return load_from_disk(cache)
 
 
@@ -47,30 +58,30 @@ def take(ds, target, seed):
         return ds.select([]), 0
     order = np.random.default_rng(seed).permutation(len(ds))
     cum = np.cumsum(ds.data.column("n_tokens").to_numpy()[order])
-    if cum[-1] < target:
-        print(f"WARNING: pool has only {cum[-1]:,} tokens < requested {int(target):,}; using all of it")
+    if not len(cum) or cum[-1] < target:
+        raise SystemExit(f"Insufficient tokens for the requested language budget of {target:,.0f}.")
     k = int(min(np.searchsorted(cum, target) + 1, len(order)))
     return ds.select(order[:k]), int(cum[k - 1])
 
 
-def pack(ds, seq_len, num_proc, max_blocks=0):
-    def fn(batch):
-        flat = [t for x in batch["input_ids"] for t in x]
-        n = len(flat) // seq_len
-        return {"input_ids": [flat[i * seq_len:(i + 1) * seq_len] for i in range(n)]}
-    out = ds.map(fn, batched=True, batch_size=1000, num_proc=num_proc,
-                 remove_columns=ds.column_names, desc="pack")
-    out = out.cast_column("input_ids", Sequence(Value("int32")))
-    if max_blocks and len(out) > max_blocks:
-        out = out.select(range(max_blocks))
-    return out
+def pack(ds, seq_len, max_blocks=0):
+    """Pack one continuous token stream so worker and chunk boundaries never discard tokens."""
+    tokens = pc.list_flatten(ds.with_format("arrow")[:]["input_ids"]).combine_chunks()
+    blocks = len(tokens) // seq_len
+    if max_blocks:
+        blocks = min(blocks, max_blocks)
+    if not blocks:
+        raise SystemExit("Not enough tokens to pack one sequence.")
+    offsets = np.arange(blocks + 1, dtype=np.int32) * seq_len
+    packed = pa.ListArray.from_arrays(offsets, tokens.slice(0, blocks * seq_len))
+    return Dataset(pa.table({"input_ids": packed}))
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--data-root", default="data")
     p.add_argument("--urdu-ratio", type=float, default=0.75)
-    p.add_argument("--total-tokens", type=float, default=100e6)
+    p.add_argument("--total-tokens", type=float, default=30e6)
     p.add_argument("--name", help="output folder name under <data-root>/mixtures (default u{ratio}_{tokens}M)")
     p.add_argument("--seq-len", type=int, default=1024)
     p.add_argument("--seed", type=int, default=1234, help="document-order seed, keep fixed across ablations")
@@ -79,26 +90,29 @@ def main():
     p.add_argument("--val-max-blocks", type=int, default=500, help="cap each val set (eval speed)")
     a = p.parse_args()
 
+    if a.seq_len <= 0 or a.total_tokens < a.seq_len or not 0 <= a.urdu_ratio <= 1:
+        p.error("Check the sequence length, token budget and Urdu ratio.")
     tok = AutoTokenizer.from_pretrained(BASE_MODEL)
     root = a.data_root
-    cache = os.path.join(root, "cache")
+    cache = os.path.join(root, "cache", "separate-val")
     mix_dir = os.path.join(root, "mixtures")
 
     if a.build_val:
-        for name, src in (("val_ur", "urdu/val.jsonl.gz"), ("val_en", "english/heldout.jsonl.gz")):
+        for name, src in (("val_ur", "urdu/val.jsonl.gz"), ("val_en", "english/val.jsonl.gz")):
             ds = tokenized(os.path.join(root, src), os.path.join(cache, name + "_tok"), tok, a.num_proc)
-            packed = pack(ds, a.seq_len, a.num_proc, a.val_max_blocks)
+            packed = pack(ds, a.seq_len, a.val_max_blocks)
             packed.save_to_disk(os.path.join(mix_dir, name))
             print(f"{name}: {len(packed)} blocks x {a.seq_len}")
         return
 
     ur = tokenized(os.path.join(root, "urdu/train.jsonl.gz"), os.path.join(cache, "urdu_train_tok"), tok, a.num_proc)
     en = tokenized(os.path.join(root, "english/train.jsonl.gz"), os.path.join(cache, "english_train_tok"), tok, a.num_proc)
-    ur_sel, ur_tok = take(ur, a.total_tokens * a.urdu_ratio, a.seed)
-    en_sel, en_tok = take(en, a.total_tokens * (1 - a.urdu_ratio), a.seed + 1)
+    ur_target = round(a.total_tokens * a.urdu_ratio)
+    ur_sel, ur_tok = take(ur, ur_target, a.seed)
+    en_sel, en_tok = take(en, int(a.total_tokens) - ur_target, a.seed + 1)
     parts = [d for d in (ur_sel, en_sel) if len(d)]
     mixed = concatenate_datasets(parts).shuffle(seed=a.seed).flatten_indices()
-    packed = pack(mixed, a.seq_len, a.num_proc)
+    packed = pack(mixed, a.seq_len, int(a.total_tokens) // a.seq_len)
 
     name = a.name or f"u{round(a.urdu_ratio * 100)}_{a.total_tokens / 1e6:g}M"
     out = os.path.join(mix_dir, name)

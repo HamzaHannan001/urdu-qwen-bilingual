@@ -7,41 +7,60 @@ CS 417 semester project, LLM Group 01. Plan: [`docs/PROJECT_PLAN.md`](docs/PROJE
 1. **Clone** the repo on the training machine (the Mac Studio): `git clone https://github.com/HamzaHannan001/urdu-qwen-bilingual.git`
 2. **Install Python 3.12** (python.org installer, or `brew install python@3.12`) and Git.
 3. **Read** [`docs/TRACKER.md`](docs/TRACKER.md) top to bottom. It lists what is done, what is pending and in which order. The plan ([`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md)) explains why.
-4. **Set up:** `python3 run.py setup`, then `python3 run.py check` (it should report `"kind": "mps"` on the Mac).
-5. **Accounts** (see the tracker's setup sections): Hugging Face login with a write token and the FLORES+ terms accepted, a Gemini key, and the Assignment 1 `train_data/` downloaded from Drive.
-6. **Work through the tracker's "Pending: needs the Mac" list first**, then the stages in order (Quick start below).
-7. **Keep the tracker current:** tick items with the date and your name, and note measured numbers (calibration speed, run times) and anything that broke. Commit and push tracker updates with the code changes they describe:
-   ```bash
-   git pull                              # before starting work
-   git add -A && git commit -m "<what changed>" && git push
-   ```
-   Never commit `work/` (data, checkpoints, results; it is git-ignored), `.env` files or API keys.
+4. From the checkout, run `python3.12 run.py setup` and `python3.12 run.py check`. The Mac should report `"kind": "mps"`. No accounts or training data are needed for setup.
+5. Complete the Mac smoke checks in the tracker before starting the real stages.
+6. Work on a feature branch. Include the relevant tracker updates, date, owner and measurements in the pull request. Keep `work/`, credentials and private data out of Git.
 
 ## Quick start
 
 One script, `run.py`, runs every stage on the machine in front of you: macOS on Apple silicon (the project machine is a Mac Studio, M1 Max, 32 GB), Linux or Windows, with an NVIDIA GPU, an Apple GPU, or only a CPU. It needs only the standard library to start, and runs every step inside `.venv`.
 
-**Prerequisites (once).**
-1. Python 3.12 and Git. About **40 GB free** disk space.
-2. The Assignment 1 data: download `train_data/` (`train.txt`, `val.txt`, `test.txt`) from [Google Drive](https://drive.google.com/drive/folders/1t7yA6X2kbKrWQQKJ1jt-8OS-pPrxtR2T).
-3. Hugging Face: accept the FLORES+ terms at https://huggingface.co/datasets/openlanguagedata/flores_plus. Without them the eval set falls back to OPUS-100 translation prompts.
-4. A free Gemini API key from https://aistudio.google.com for the LLM judge (Groq, OpenAI and Anthropic keys also work).
+### Set up the environment
 
-**Run** (from the repo folder):
+Run these commands from the checkout on macOS. On other platforms use the command that selects Python 3.12.
+
 ```bash
-python3 run.py setup                          # .venv, PyTorch for this hardware, packages, device check (~10 min)
-.venv/bin/hf auth login                       # Hugging Face token (read access is enough)
-export GEMINI_API_KEY=<your key>              # judge key (Windows PowerShell: $env:GEMINI_API_KEY="<key>")
-python3 run.py all --a1 ~/data/train_data     # every stage; outputs go to ./work
+python3.12 run.py setup
+python3.12 run.py check
+.venv/bin/python -m pytest -q tests
 ```
-- One stage at a time: `python3 run.py stage1 --a1 <dir>`, then `stage2`, `stage3`, `stage4`. `python3 run.py demo` starts the chat demo; `python3 run.py publish --hf-user <user>` uploads the models (see below).
-- `python3 run.py check` shows the device and the settings training will use; `--dry-run` prints the commands without running them.
-- After any interruption, re-run the same command: finished steps are skipped and training resumes from its last checkpoint.
-- If the free judge quota runs out, re-run `stage4` later; finished judgements are cached.
-- On macOS, `setup` installs the exact package versions in `requirements-lock.txt` when that file exists, so every run uses the same library versions.
-- On a Mac, keep it awake during long runs: `caffeinate -dims python3 run.py all --a1 <dir>`.
 
-**Budgets** (the adopted plan; state them in the report):
+Setup creates or reuses `.venv`, installs PyTorch and project packages, checks dependency compatibility and detects the hardware. On macOS it installs the exact versions in [requirements-lock.txt](requirements-lock.txt), tested on Apple silicon with Python 3.12.11. The runner uses the environment automatically. For direct module commands below, activate it with `source .venv/bin/activate` and set `export HF_HOME="$PWD/work/hf_cache"`.
+
+### Prepare and run an experiment
+
+Allow about 40 GB of disk space. The first command below fetches the three Assignment 1 [text splits](https://drive.google.com/drive/folders/1t7yA6X2kbKrWQQKJ1jt-8OS-pPrxtR2T) into `work/train_data/` and checks their sizes and SHA-256 digests. Verified files are reused. If a local copy differs, it is preserved and the command stops. For Stage 1, accept the [FLORES+ terms](https://huggingface.co/datasets/openlanguagedata/flores_plus) with the Hugging Face account you use below. Read access is sufficient for data preparation.
+
+```bash
+python3.12 run.py download-a1-corpus
+python3.12 run.py hf-login
+python3.12 run.py stage1
+python3.12 run.py stage2 --engine torch
+python3.12 run.py stage3
+python3.12 run.py stage4
+```
+
+- The downloader and Stage 1 both default to `<root>/train_data`. Use `--a1 <directory>` to share one corpus across different experiment roots. Keep the raw files outside version control.
+- Check each stage before proceeding. Add `--dry-run` to preview commands. Stage 1 requires 60 frozen prompts. Choose `--translation-source opus` explicitly if the team adopts OPUS-100 instead of FLORES+.
+- Stage 4 can send prompts, references and responses to the selected [judge](#judge-credentials). A run without a key reports incomplete judging.
+- Repeat an interrupted command with the same inputs. For old outputs without provenance or changed inputs, use a fresh `--root <directory>` consistently across stages. Each root keeps a copy of the checkout's shared `eval/prompts.jsonl`.
+- Use `python3.12 run.py demo` to start the demo. Model uploads are separate.
+
+### Judge credentials
+
+For external scoring, create a private `.env` beside `run.py` using [`.env.example`](.env.example) as a template. Fill in only the agreed provider's key. On macOS or Linux, use `chmod 600 .env`. Git ignores `.env`. Never put a real key in the example, logs or commits.
+
+Both `python3.12 run.py stage4` and `python -m eval.judge` read single-line `NAME=value` entries from that checkout, independent of the working directory or `--root`. Quotes and comments are supported. Values are literal, with no shell expansion. Shell variables take precedence over the same name in the file, including explicitly empty values. Only the four listed judge keys are recognized. Training, mock scoring and spot checks need no key.
+
+Stage 4 defaults to **OpenAI GPT-6.2 Sol**, medium reasoning effort, using the [Batch API](https://developers.openai.com/api/docs/guides/batch). Set `OPENAI_API_KEY` with access to Batch, Files and Chat Completions. Preview the commands offline with `python3.12 run.py stage4 --dry-run`. Use `--judge-backend mock` for offline scoring in a separate experiment root.
+
+- Run `python3.12 run.py stage4` to submit two batches. Exit code 75 means results are pending. Repeat the same command later to collect them. Wait for both before reviewing the report. Successful judgments are reused. After a partial failure, inspect the batch before rerunning to submit only missing scores.
+- Use `--direct` for synchronous OpenAI requests. Select another judge with `--judge-backend` and optionally `--judge-model`. Use a separate results directory when changing judges. The runner never switches providers based on what other keys are present.
+- **USD 15 total for OpenAI judging per checkout.** Direct calls, batches, pilots and retries share `work/judge-spend.sqlite3`, even across different output roots. Preserve this file. The guard reserves a conservative input allowance plus 2,048 completion tokens per request including reasoning. It charges reported usage at [published rates](https://developers.openai.com/api/docs/pricing), keeps uncertain costs reserved and refuses unpriced OpenAI models. Check `eval/openai_budget.py` if rates change. Calls from other checkouts, other providers and unrelated API activity are outside this local guard.
+
+### Experiment budgets
+
+Include these budgets in the report.
 
 | | Budget |
 |---|---|
@@ -63,22 +82,22 @@ Three models are published, each with a generated model card (data, hyper-parame
 **One-time setup (can be done before training):**
 1. Create a Hugging Face account, or an organization that both group members join. Its name is `<user>` above.
 2. Create an access token with **write** permission: Settings → Access Tokens → New token → Write.
-3. On the training machine: `.venv/bin/hf auth login` and paste the token. The same login also gives access to the gated FLORES+ dataset (accept its terms first).
-4. Optional check: `.venv/bin/hf auth whoami` shows the account and its organizations.
+3. Run `python3.12 run.py hf-login` and enter the token at the prompt. The same login also gives access to the gated FLORES+ dataset (accept its terms first).
+4. The login command checks the active account. By default all runner roots use `work/hf_cache`. An explicit `HF_HOME` overrides that location.
 
 **Upload:**
 ```bash
-python3 run.py publish --hf-user <user>             # uploads every model that is trained so far (private repos)
-python3 run.py publish --hf-user <user>             # re-run after stage4: refreshes the cards with the results
-python3 run.py publish --hf-user <user> --public    # at submission: make the repos public
+python3.12 run.py publish --hf-user <user>             # uploads every model that is trained so far (private repos)
+python3.12 run.py publish --hf-user <user>             # re-run after stage4: refreshes the cards with the results
+python3.12 run.py publish --hf-user <user> --public    # at submission: make the repos public
 ```
 Repos are created automatically and stay private until `--public`. Review each card (`work/runs/<run>/final/README.md`) before making it public. To demo from the Hub, set `MODEL_ID=<user>/qwen2.5-0.5b-urdu-chat` (see `demo/README.md`).
 
 ## Hardware: one code path, tuned per machine
 
 - **Device layer (`train/device.py`).** Detects CUDA, Apple MPS or CPU and fills every hardware setting left as `auto` in the configs: precision (bf16/fp16 on CUDA, fp32 on MPS and CPU), optimizer (fused AdamW on CUDA, 8-bit AdamW on GPUs under 12 GB, plain AdamW elsewhere), per-device batch size and dataloader workers. Evaluation and the demo use the same layer (fp16 inference on Apple GPUs). Ops without a Metal kernel fall back to the CPU (`PYTORCH_ENABLE_MPS_FALLBACK=1`).
-- **Calibration (`train/calibrate.py`).** Before the first CPT run, `run.py stage2` benchmarks PyTorch at increasing batch sizes (each trial in its own process, so running out of memory is harmless), keeps the fastest, and saves it to `work/hw_profile.json`. Training reads that profile; explicit config values always win. Re-run with `python3 run.py calibrate`.
-- **MLX engine on Apple silicon (`train/cpt_mlx.py`).** On a Mac with `mlx-lm` installed, calibration also benchmarks a CPT engine written on Apple's MLX framework and selects it only if it is at least 1.5× faster than PyTorch. It reads the same data and configs and writes the same outputs (Hugging Face weights, summaries, loss logs), so later stages don't care which engine ran. If an MLX run fails, `run.py` retries it with PyTorch. *Status: not yet verified on a Mac (see `docs/TRACKER.md`).*
+- **Calibration (`train/calibrate.py`).** Before the first CPT run, `run.py stage2` benchmarks PyTorch at increasing batch sizes (each trial in its own process, so running out of memory is harmless), keeps the fastest, and saves it to `work/hw_profile.json`. Training reads that profile; explicit config values always win. Re-run with `python3.12 run.py calibrate`.
+- **MLX on Apple silicon** is experimental. PyTorch is the default for training and calibration. After the tracker checks pass, `calibrate --engine auto` can compare MLX against PyTorch and select MLX at a 1.5× speedup. Use `stage2 --engine auto` to follow that profile. A failed fresh MLX run can retry with PyTorch. Existing runs are preserved and a failure partway through RQ1 stops the comparison. Use `--no-calibrate` to ignore saved profiles and skip benchmarking.
 - **The optimisation recipe never changes with the hardware.** The global batch is fixed (131k tokens for CPT, 64 conversations for SFT) and gradient accumulation absorbs whatever per-device batch the machine uses.
 - `--lora` switches CPT and both SFT runs to LoRA (always PyTorch) if full fine-tuning is too slow; use it for all runs or none.
 
@@ -89,21 +108,21 @@ Repos are created automatically and stay private until `--public`. Review each c
 | 1. Frozen eval set (60 prompts) | `data_prep/build_eval_prompts.py` | `eval/prompts.jsonl` (commit it) |
 | 2. Qwen tokenizer fertility and budgets | `data_prep/measure_fertility.py` | `data/reports/fertility.json` |
 | 3. Urdu CPT corpus from A1 | `data_prep/prepare_urdu.py` | `data/urdu/{train,val,test}.jsonl.gz`, `prepare_stats.json` |
-| 4. English replay and held-out set | `data_prep/fetch_english.py` | `data/english/{train,heldout}.jsonl.gz`, `fetch_stats.json` |
+| 4. English replay and held-out set | `data_prep/fetch_english.py` | `data/english/{train,val,heldout}.jsonl.gz`, `fetch_stats.json` |
 | 5. Packed CPT mixtures | `data_prep/build_mixture.py` | `data/mixtures/<name>/`, `val_ur/`, `val_en/` |
 | 6. Bilingual SFT set | `data_prep/build_sft.py` + `configs/sft_sources.yaml` | `data/sft/{train,val}.jsonl`, `sft_stats.json` |
 
-**Order matters:** step 1 comes first. The eval prompts are the decontamination reference for steps 3, 4 and 6.
+**Order matters:** step 1 comes first. Both CPT pools screen 13-word matches against the frozen prompts, A1 test, both XL-Sum test splits and the chosen translation benchmark. SFT screens the frozen prompts and A1 test.
 
 ### Commands
 
-`python3 run.py stage1 --a1 <dir>` runs these steps in order (each is skipped once its output exists). Run them directly inside `.venv` to change a setting:
+`python3.12 run.py stage1 --a1 <dir>` validates inputs and requires passing data checks before later stages can run. For separate experiments, the underlying modules can also run directly inside `.venv`.
 
 ```bash
 python -m data_prep.build_eval_prompts                       # --translation-source opus if no FLORES access
 python -m data_prep.measure_fertility --input $A1/test.txt --train-file $A1/train.txt --output work/data/reports/fertility.json
 python -m data_prep.prepare_urdu --a1-dir $A1 --out work/data/urdu
-python -m data_prep.fetch_english --out work/data/english --target-tokens 12e6
+python -m data_prep.fetch_english --out work/data/english --target-tokens 12e6 --a1-test $A1/test.txt
 python -m data_prep.build_mixture --data-root work/data --build-val
 python -m data_prep.build_mixture --data-root work/data --urdu-ratio 0.75 --total-tokens 30e6       # main CPT run
 for r in 0.5 0.75 0.9 1.0; do                                                                     # RQ1 ablations
@@ -115,13 +134,13 @@ python -m data_prep.build_sft --out work/data/sft --a1-test $A1/test.txt
 ### Key design decisions
 - **A1 corpus reused as-is.** A1 already did HTML removal, mojibake repair, NFC normalization, the Urdu letter fold, the language filter and exact dedup. Stage 1 adds the pieces A1 lacked: MinHash near-dedup (5-word shingles, Jaccard ≥ 0.8), removal of train documents that near-duplicate val/test documents, and 13-gram decontamination against the eval set.
 - **A1 `val.txt` / `test.txt` are untouched.** `val` drives the CPT Urdu validation loss. `test` is the held-out Urdu PPL set for every model.
-- **English replay:** FineWeb-Edu `sample-10BT` (edu score ≥ 3). The held-out English documents are chosen by an id hash, so they cannot overlap the training documents.
+- **English replay:** FineWeb-Edu `sample-10BT` (edu score ≥ 3). A stable document ID hash separates training, validation and held-out perplexity sets.
 - **Controlled ablations:** every mixture draws from one fixed document permutation per language. Different Urdu ratios therefore change only how many documents are taken, never which ones.
 - **Answer-language rule:** the instruction language is the answer language. Translation prompts are written in the target language. Each SFT row and eval prompt stores `lang` / `expected_lang`, and the SFT filter drops rows whose answer is in the wrong language.
 - **Same normalization everywhere:** A1 `normalize()` is applied to Urdu text in the SFT data and eval prompts. Apply it to demo input too.
 - **SFT translation pairs come from Bactrian-X:** its English and Urdu prompts are aligned by id. Each direction uses disjoint ids, and none overlap the Bactrian ids used as general instructions. OPUS-100 en-ur is disabled because more than 55% of it is Quran translation. It remains only as a keyword-filtered fallback for the eval set if FLORES+ is unavailable.
 - **SFT max length is 1,536 tokens.** Urdu costs about 3.07 Qwen tokens per word against 1.11 for the A1 tokenizer (measured on XL-Sum Urdu), so Urdu summarization articles are truncated to 220 words.
-- **SFT language filter** (`common.matches_lang`): Urdu answers need at least 50% Arabic-script letters, so English names inside Urdu are allowed. Urdu prompts need at least 30%, so they can quote English text. English text must be essentially free of Arabic script.
+- **SFT language filter** uses `common.matches_sft_answer`. Urdu answers need at least 65% Arabic-script letters, so English names inside Urdu are allowed. Urdu prompts need at least 30%, so they can quote English text. English text must be essentially free of Arabic script.
 - **One system prompt** (`data_prep/common.py: SYSTEM_PROMPT`) is shared by the SFT data, evaluation and the demo.
 
 ## Stage 2: continual pre-training (implemented)
@@ -188,29 +207,31 @@ python -m eval.perplexity --model base=Qwen/Qwen2.5-0.5B --model sft-on-cpt=work
 python -m eval.generate --out work/results/generations --model sft-on-cpt=work/runs/sft-on-cpt/final --model instruct=Qwen/Qwen2.5-0.5B-Instruct
 python -m eval.generate --out work/results/generations --model base=Qwen/Qwen2.5-0.5B --mode fewshot
 python -m eval.auto_metrics --gens work/results/generations --out work/results/auto_metrics.json
-python -m eval.judge pointwise --backend gemini --rpm 8 --models sft-on-cpt sft-on-base instruct --gens work/results/generations --out work/results/judge
-python -m eval.judge pairwise --backend gemini --rpm 8 --pair sft-on-cpt:instruct --pair sft-on-cpt:sft-on-base --gens work/results/generations --out work/results/judge
+python -m eval.judge pointwise --backend openai --batch --models sft-on-cpt sft-on-base instruct base cpt --gens work/results/generations --out work/results/judge
+python -m eval.judge pairwise --backend openai --batch --pair sft-on-cpt:instruct --pair sft-on-cpt:sft-on-base --gens work/results/generations --out work/results/judge
+# Repeat both judge commands until complete before continuing.
 python -m eval.judge spotcheck --n 15 --gens work/results/generations --out work/results/judge
 python -m eval.aggregate --results work/results --rq1-models abl-u50 abl-u75 abl-u90 abl-u100
 python demo/app.py --model work/runs/sft-on-cpt/final
 ```
-`python3 run.py stage4` runs all of this. Everything writes to `work/results/`. Each step skips work already saved there, so an interrupted session resumes where it stopped.
+`python3.12 run.py stage4` runs evaluation through aggregation. Results default to `work/results/`. Launch the demo separately. Generation and perplexity caches check local files and settings before reuse. Hub IDs alone do not pin a remote revision.
 
 Design notes:
 - **Perplexity is computed over every token exactly once.** Windows of 1,024 tokens advance by 512, so each scored token has at least 512 tokens of context. Document separators are not scored, which makes bits per byte (NLL / ln 2 / UTF-8 bytes) exact and comparable with the A1 tokenizer analysis. A test checks the strided sum against a single forward pass.
-- **One judge model for every run.** `run.py` uses the first key it finds: Gemini (`gemini-2.5-flash`, free tier, rate-limited to 8 requests/min), Groq (`llama-3.3-70b-versatile`), OpenAI (`gpt-4.1`) or Anthropic (`claude-opus-5-5`). Name the judge in the report and keep it fixed across models. Replies are constrained to a JSON schema (with a JSON-mode fallback). Model names are hidden from the judge, and pairwise comparisons run in both orders; only order-consistent preferences count as clean wins. Results are cached per (judge, prompt, response), so an interrupted run resumes, and each command prints token usage and an estimated cost.
+- **One judge model for every run.** Record the model that served the judgments and keep settings fixed across comparisons. OpenAI uses strict JSON outputs. Model names are hidden from the judge, and pairwise comparisons run in both orders; only order-consistent preferences count as clean wins. The cache distinguishes judges, model identities, pair orders, rubrics and rendered messages. Use a fresh judge directory when changing providers or upgrading legacy scores.
 - **ROUGE-L is our own.** `rouge_score`'s default tokenizer deletes non-ASCII characters and would score every Urdu summary as 0, so ROUGE-L is computed over Unicode word tokens instead.
 - **Statistics:** results are reported as mean ± 95% bootstrap CI per task × language. RQ2 uses a paired bootstrap and a Wilcoxon signed-rank test over prompt-level scores. Failure candidates (code-switching, Roman Urdu, loops, truncation, low correctness, Arabic letter variants, English forgetting) are auto-flagged for manual annotation.
 - **`--backend mock`** runs the whole judge pipeline offline, without API calls, for tests.
 
 ## Tests
+Use a disposable directory for smoke tests. They download public datasets and reset some previous smoke outputs.
 ```bash
 .venv/bin/python -m pytest -q tests/                              # unit tests (device layer, configs, ChatML, metrics, ...)
 PY=.venv/bin/python bash tests/smoke_stage1.sh .smoke             # end-to-end on a fake 2k-doc corpus (CPU, small downloads)
 PY=.venv/bin/python bash tests/smoke_stage2.sh .smoke             # tiny random Qwen2: CPT, resume, LoRA, benchmark, calibration
 PY=.venv/bin/python bash tests/smoke_stage34.sh .smoke            # SFT, eval, mock judge, aggregation, model card
 ```
-The smoke tests run on any device, so on the Mac they also exercise MPS.
+The smoke tests exercise MPS on Apple silicon. After all three scripts, run `.venv/bin/python -m pytest -q tests --work .smoke` to include every artifact check.
 
 ## Repository layout
 ```
@@ -220,7 +241,7 @@ data_prep/           Stage 1: eval prompts, fertility, Urdu corpus, English repl
 train/               device layer, calibration, CPT (PyTorch + MLX), SFT, loss curves, Hub upload
 eval/                perplexity, generation, automatic metrics, LLM judge, aggregation
 demo/                Gradio chat app (Hugging Face Space-ready)
-tests/               unit tests and CPU smoke tests
+tests/               unit tests and device smoke tests
 docs/                project plan and progress tracker
 work/                all outputs (data, runs, results, figures, hw_profile.json); not committed
 ```

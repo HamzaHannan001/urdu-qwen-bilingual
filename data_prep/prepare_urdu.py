@@ -8,8 +8,8 @@ language and removed *exact* duplicates. This step adds what A1 lacked:
      Jaccard >= 0.8 by default).
   3. Leak removal: train documents that near-duplicate any val/test document
      are dropped, so the held-out Urdu PPL set (test) stays clean.
-  4. Decontamination: train documents sharing a 13-gram with the frozen eval
-     prompts / references are dropped.
+  4. Decontamination: train documents sharing a 13-gram with the frozen prompts,
+     A1 test or held-out XL-Sum and translation data are dropped.
 
 val and test are never modified (they remain the A1 reference splits).
 Outputs: <out>/{train,val,test}.jsonl.gz with {"id", "text"} and <out>/prepare_stats.json.
@@ -27,16 +27,13 @@ from data_prep.corpus_io import text_chunks
 from data_prep.decontam import NgramIndex
 from data_prep.normalize import normalize
 
-_INDEX = None
 _NUM_PERM = 128
 _SHINGLE = 5
 
 
-def _init(prompts_path, num_perm, shingle):
-    # Each worker builds its own index: str hashes differ between spawned processes.
-    global _INDEX, _NUM_PERM, _SHINGLE
+def _init(num_perm, shingle):
+    global _NUM_PERM, _SHINGLE
     _NUM_PERM, _SHINGLE = num_perm, shingle
-    _INDEX = NgramIndex.from_eval_prompts(prompts_path) if prompts_path else NgramIndex()
 
 
 def minhash(text):
@@ -51,10 +48,9 @@ def minhash(text):
 
 
 def _work(args):
-    idx, raw, check_contam = args
+    idx, raw = args
     text = normalize(raw)
-    contaminated = check_contam and _INDEX.contaminated(text)
-    return idx, text, text != raw, contaminated, (None if contaminated else minhash(text))
+    return idx, text, text != raw, minhash(text)
 
 
 def read_docs(path):
@@ -74,22 +70,23 @@ def main():
     p.add_argument("--shingle", type=int, default=5)
     p.add_argument("--workers", type=int, default=os.cpu_count())
     p.add_argument("--max-train-docs", type=int, default=0, help="0 = all (use small values for tests)")
+    p.add_argument("--smoke", action="store_true", help="reduced prompts and A1 only for synthetic tests")
     a = p.parse_args()
-    if a.eval_prompts and not os.path.exists(a.eval_prompts):
-        raise SystemExit(f"{a.eval_prompts} missing: run build_eval_prompts first (decontamination reference)")
+    # Keep the full held-out index in the parent to avoid replicating it for every macOS worker.
+    index = NgramIndex.for_cpt(a.eval_prompts, os.path.join(a.a1_dir, "test.txt"), smoke=a.smoke)
 
     os.makedirs(a.out, exist_ok=True)
     t0 = time.time()
-    lsh =MinHashLSH(threshold=a.threshold, num_perm=a.num_perm)
-    stats = {"threshold": a.threshold, "num_perm": a.num_perm, "shingle_words": a.shingle}
+    lsh = MinHashLSH(threshold=a.threshold, num_perm=a.num_perm)
+    stats = {"smoke": a.smoke, "threshold": a.threshold, "num_perm": a.num_perm, "shingle_words": a.shingle}
     examples = []
-    with Pool(a.workers, initializer=_init, initargs=(a.eval_prompts, a.num_perm, a.shingle)) as pool:
+    with Pool(a.workers, initializer=_init, initargs=(a.num_perm, a.shingle)) as pool:
         # 1. Held-out splits: copied unchanged, indexed in the LSH as protected keys.
         for split in ("val", "test"):
             n = b = 0
             with open_text(os.path.join(a.out, f"{split}.jsonl.gz"), "wt") as out:
-                jobs = ((i, d, False) for i, d in enumerate(read_docs(os.path.join(a.a1_dir, f"{split}.txt"))))
-                for i, text, _, _, hv in pool.imap(_work, jobs, chunksize=64):
+                jobs = enumerate(read_docs(os.path.join(a.a1_dir, f"{split}.txt")))
+                for i, text, _, hv in pool.imap(_work, jobs, chunksize=64):
                     lsh.insert(f"{split}:{i}", hv, check_duplication=False)
                     out.write(_row(f"a1-{split}-{i}", text))
                     n += 1; b += len(text.encode("utf-8"))
@@ -102,13 +99,11 @@ def main():
                  kept_docs=0, kept_bytes=0)
         seen = set()
         docs = read_docs(os.path.join(a.a1_dir, "train.txt"))
-        jobs = ((i, d, True) for i, d in enumerate(docs) if not a.max_train_docs or i < a.max_train_docs)
+        jobs = ((i, d) for i, d in enumerate(docs) if not a.max_train_docs or i < a.max_train_docs)
         with open_text(os.path.join(a.out, "train.jsonl.gz"), "wt") as out:
-            for i, text, changed, contam, hv in pool.imap(_work, jobs, chunksize=64):
+            for i, text, changed, hv in pool.imap(_work, jobs, chunksize=64):
                 size = len(text.encode("utf-8"))
                 c["input_docs"] += 1; c["input_bytes"] += size; c["renormalized"] += changed
-                if contam:
-                    c["contaminated"] += 1; c["contaminated_bytes"] += size; continue
                 digest = hashlib.sha1(text.encode("utf-8")).digest()
                 if digest in seen:
                     c["exact_dup"] += 1; c["near_dup_bytes"] += size; continue
@@ -123,6 +118,10 @@ def main():
                     if len(examples) < 30:
                         examples.append({"dropped": f"train:{i}", "matched": hits[:3], "kind": "leak" if leak else "near_dup",
                                          "snippet": text[:200]})
+                    continue
+                if index.contaminated(text):
+                    c["contaminated"] += 1
+                    c["contaminated_bytes"] += size
                     continue
                 seen.add(digest)
                 lsh.insert(f"train:{i}", m, check_duplication=False)

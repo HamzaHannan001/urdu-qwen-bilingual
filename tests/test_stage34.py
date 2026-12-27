@@ -119,6 +119,7 @@ def test_strided_equals_full_forward(work):
     ids = torch.tensor([eos] + tok("لاہور پاکستان کا ایک بڑا شہر ہے۔ " * 8, add_special_tokens=False)["input_ids"])
     nll_a, n_a = strided_nll(model, ids, eos, context=4096, stride=4096, batch_size=1)
     nll_b, n_b = strided_nll(model, ids, eos, context=32, stride=16, batch_size=3)
+    ids = ids.to(model.device)
     with torch.no_grad():
         logits = model(ids[None]).logits[0, :-1]
     ref = torch.nn.functional.cross_entropy(logits.float(), ids[1:], reduction="sum").item()
