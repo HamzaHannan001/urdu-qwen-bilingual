@@ -1,0 +1,14 @@
+data/
+.smoke/
+__pycache__/
+.pytest_cache/
+*.pyc
+runs/
+results/
+figures/
+stage1_outputs/
+*.safetensors
+*.bin
+*.pt
+.env
+.ipynb_checkpoints/

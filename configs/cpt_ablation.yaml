@@ -1,0 +1,11 @@
+# RQ1 ablation template: identical to the main run except the budget (25M tokens)
+# and the mixture. Launch one run per ratio, overriding train_dir and run_name:
+#   python -m train.cpt --config configs/cpt_ablation.yaml \
+#       --set train_dir=mixtures/u50_25M run_name=abl-u50
+base: cpt_main.yaml
+run_name: abl-u75
+train_dir: mixtures/u75_25M
+eval_steps: 25
+save_steps: 25
+eval_max_blocks: 200
+push_to_hub: false

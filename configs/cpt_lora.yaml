@@ -1,0 +1,6 @@
+# Fallback when full fine-tuning does not fit / is too slow: LoRA on all linear layers.
+base: cpt_main.yaml
+run_name: cpt-u75-100M-lora
+method: lora
+learning_rate: 2.0e-4
+weight_decay: 0.0

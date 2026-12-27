@@ -1,0 +1,44 @@
+# Main CPT run: Qwen2.5-0.5B, 75% Urdu / 25% English, ~100M tokens, full fine-tuning.
+# Paths are relative to --data-root / --runs-root given on the command line.
+run_name: cpt-u75-100M
+model_name_or_path: Qwen/Qwen2.5-0.5B
+train_dir: mixtures/u75_100M
+eval_dirs:                    # separate curves: Urdu fluency vs English forgetting
+  ur: mixtures/val_ur
+  en: mixtures/val_en
+eval_max_blocks: 250          # per eval set (x1024 tokens); keeps each eval ~1-2 min on a T4
+
+method: full                  # full | lora
+# Full FT of 0.5B fits a 16 GB T4 with gradient checkpointing (+ 8-bit Adam if needed).
+# LoRA trains only adapters on the linear layers; embeddings stay frozen because
+# Qwen2.5-0.5B ties input/output embeddings (see README, Stage 2).
+lora:
+  r: 64
+  alpha: 128
+  dropout: 0.05
+  target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+
+# Optimisation
+tokens_per_step: 131072       # global batch = 128 x 1024; grad accumulation is derived from it
+per_device_batch_size: 4      # 151k-vocab logits are large: 4 x 1024 is safe on 16 GB
+learning_rate: 3.0e-5         # LoRA: use ~2e-4
+lr_scheduler: cosine
+min_lr_ratio: 0.1             # cosine decays to 10% of peak (cosine_with_min_lr)
+warmup_ratio: 0.02
+weight_decay: 0.1
+max_grad_norm: 1.0
+optim: adamw_torch            # adamw_bnb_8bit saves ~3 GB (needs bitsandbytes)
+precision: auto               # auto -> bf16 if supported (A100/L4), else fp16 (T4/P100)
+gradient_checkpointing: true
+seed: 42
+
+# Logging / checkpoints
+logging_steps: 10
+eval_steps: 50
+save_steps: 50
+save_total_limit: 1          # ~6 GB per checkpoint on Drive; deleted once final/ is saved
+report_to: tensorboard        # or wandb
+eval_before_training: true    # logs step-0 val loss = "before CPT" reference
+
+push_to_hub: false
+hub_model_id: null            # e.g. <user>/qwen2.5-0.5b-urdu-cpt

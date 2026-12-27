@@ -1,0 +1,4 @@
+# Fallback if full fine-tuning does not fit: LoRA r=32 (use for BOTH RQ2 runs, or neither).
+base: sft_on_cpt.yaml
+method: lora
+learning_rate: 1.0e-4

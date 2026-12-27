@@ -1,0 +1,24 @@
+# Stage 1: data
+datasets>=3.0
+transformers>=4.46
+huggingface_hub>=0.26
+jinja2>=3.1
+datasketch>=1.6
+regex
+numpy
+pyyaml
+tqdm
+pytest
+# Stage 2: CPT (torch is preinstalled on Colab/Kaggle)
+torch
+accelerate>=0.34
+peft>=0.13
+tensorboard
+matplotlib
+# optional: bitsandbytes (8-bit Adam), wandb
+# Stages 3-4
+sacrebleu>=2.4
+scipy
+anthropic        # LLM judge (eval/judge.py, default backend)
+openai           # LLM judge, --backend openai
+gradio>=5.0      # demo/app.py

@@ -1,0 +1,42 @@
+# Stage 3 main run: SFT on top of the CPT checkpoint -> the final bilingual chat model.
+# RQ2 needs sft_on_base.yaml to differ ONLY in model_name_or_path/run_name: change shared
+# hyper-parameters here, never in sft_on_base.yaml.
+run_name: sft-on-cpt
+model_name_or_path: runs/cpt-u75-100M/final   # or the Hub id of the CPT model
+sft_dir: sft                                  # data/sft/{train,val}.jsonl from build_sft
+max_length: 1536                              # same cap build_sft used (Urdu ~3.07 Qwen tokens/word)
+
+method: full          # full | lora
+lora:                 # used when method: lora (embeddings stay frozen: they are tied)
+  r: 32
+  alpha: 64
+  dropout: 0.05
+  target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+
+# optimisation
+examples_per_step: 64         # global batch in conversations; grad accumulation is derived
+per_device_batch_size: 8      # T4 16 GB with gradient checkpointing; lower to 4 if OOM
+num_train_epochs: 2
+learning_rate: 2.0e-5
+lr_scheduler: cosine
+warmup_ratio: 0.03
+weight_decay: 0.0
+max_grad_norm: 1.0
+optim: adamw_torch
+precision: auto               # bf16 on Ampere+, fp16 on T4/P100
+gradient_checkpointing: true
+neftune_noise_alpha: null     # 5 for the optional NEFTune ablation
+seed: 42
+
+# logging / eval
+logging_steps: 10
+eval_steps: 100
+save_steps: 100
+save_total_limit: 1          # ~6 GB per checkpoint on Drive; deleted once final/ is saved
+eval_max_examples: 400        # per language
+eval_before_training: true
+report_to: tensorboard
+sample_max_new_tokens: 128
+num_proc: 4
+push_to_hub: false
+hub_model_id: null            # e.g. <user>/qwen2.5-0.5b-urdu-chat

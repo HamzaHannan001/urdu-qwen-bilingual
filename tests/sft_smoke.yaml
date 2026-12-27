@@ -1,0 +1,18 @@
+# Tiny SFT config for the smoke test (skips the 1.4 GB Aya collection and 280 MB English XL-Sum).
+seed: 417
+val_fraction: 0.1
+max_tokens: 1536
+urdu:
+  aya_dataset: 100
+  bactrian_ur: 200
+  xlsum_ur: 50
+  bactrian_en2ur: 50
+  opus_en2ur: 0
+  aya_collection: {}
+english:
+  alpaca_cleaned: 100
+  dolly: 100
+  no_robots: 100
+  xlsum_en: 0
+  bactrian_ur2en: 50
+  opus_ur2en: 0

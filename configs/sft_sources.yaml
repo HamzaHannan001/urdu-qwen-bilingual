@@ -1,0 +1,39 @@
+# SFT data sources and per-source caps (examples drawn BEFORE filtering).
+# Expected survival after filters is roughly 75-90%, giving ~55-60k conversations,
+# about 60% Urdu / 40% English. Set a cap to 0 to disable a source.
+seed: 417
+val_fraction: 0.05
+max_tokens: 1536            # drop conversations longer than this after the chat template (SFT max_len)
+
+urdu:
+  aya_dataset: -1           # CohereLabs/aya_dataset, language == Urdu (human-written, 654 rows). -1 = all
+  bactrian_ur: 10000        # MBZUAI/Bactrian-X ur (machine-translated Alpaca/Dolly prompts, GPT answers)
+  xlsum_ur: 3000            # csebuetnlp/xlsum urdu TRAIN split -> summarization
+  bactrian_en2ur: 3000      # Bactrian-X aligned en/ur prompts -> English->Urdu translation (Urdu instruction)
+  opus_en2ur: 0             # OPUS-100 en-ur: disabled, >55% Quran translations (domain skew)
+  aya_collection:           # CohereLabs/aya_collection_language_split, config "urdu", by dataset_name
+    "Dolly-v2 (T)": 6000
+    "Flan-CoT-submix (T)": 4000
+    "CNN-Daily-Mail (T)": 2000
+    "Flan-GEM-wiki-lingua (T)": 1500
+    "NQ-Open (T)": 2000
+    "HotpotQA (T)": 1500
+    "Adversarial QA (T)": 1500
+    "Mintaka-inst (T)": 1500
+    "PIQA (T)": 1000
+    "SODA-inst (T)": 2000
+    "Joke-explaination-inst (T)": 754
+    "Flan-Coqa (T)": 1000
+    "WIKI QA (T)": 1040
+    "Urdu-News-Gen-Headline": 1500
+    # Excluded on purpose: Xlel_wd / Wiki-split / PAWS (low instruction value),
+    # Urdu-News-Gen-Article (generates whole articles from a headline -> hallucination),
+    # Urdu-News-Category-Class (label-only answers), Aya-Dataset (taken above).
+
+english:
+  alpaca_cleaned: 7000      # yahma/alpaca-cleaned
+  dolly: 5000               # databricks/databricks-dolly-15k
+  no_robots: -1             # HuggingFaceH4/no_robots train (human-written, ~9.5k)
+  xlsum_en: 2000            # csebuetnlp/xlsum english TRAIN split
+  bactrian_ur2en: 3000      # Bactrian-X aligned prompts -> Urdu->English translation (English instruction)
+  opus_ur2en: 0             # disabled, see opus_en2ur

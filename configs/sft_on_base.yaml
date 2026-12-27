@@ -1,0 +1,5 @@
+# RQ2 control: identical SFT data, hyper-parameters and seed, applied to the original base model.
+base: sft_on_cpt.yaml
+run_name: sft-on-base
+model_name_or_path: Qwen/Qwen2.5-0.5B
+hub_model_id: null            # e.g. <user>/qwen2.5-0.5b-urdu-sft-direct

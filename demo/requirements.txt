@@ -1,0 +1,4 @@
+# Hugging Face Space (CPU basic is enough for 0.5B; ~2-5 tokens/s)
+torch
+transformers>=4.46
+gradio>=5.0
