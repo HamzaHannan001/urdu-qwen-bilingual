@@ -20,6 +20,8 @@ This loads the CPT → SFT export. Use `--model work/sft6400/runs/sft-on-base/fi
 
 Both models may repeat themselves, invent facts or mistranslate text. On the 60-prompt evaluation, the CPT → SFT model reached the generation limit on 26 of 30 Urdu answers. Verify answers independently. Hub publication is pending.
 
+The later [Urdu experiments](../docs/URDU_FOLLOWUP.md) are separate. For a local comparison with the additional 5,000-example export, use `python3.12 run.py demo --root work/sft6400 --budget balanced --model work/urdu5000/runs/urdu5000/final` with the saved weights present. This model answered more Urdu reading and arithmetic questions but fewer English questions on the fresh test.
+
 Deploy as a Space:
 1. Create a Gradio Space and upload `demo/app.py`, `demo/requirements.txt`, this `README.md`
    and `data_prep/normalize.py` (placed next to `app.py` as `normalize.py`).

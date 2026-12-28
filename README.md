@@ -14,6 +14,8 @@ The 28 December 2026 experiment used 15M tokens for continual pre-training (CPT)
 
 CPT improved Urdu text prediction. The difference in answer scores was inconclusive across 60 prompts. The CPT → SFT model hit the output limit on 26 of 30 Urdu responses. Treat these checkpoints as research models.
 
+**[Urdu follow-up](docs/URDU_FOLLOWUP.md).** After completing the 10,517-conversation schedule on the CPT arm, we compared five checkpoints. Step 125 led by two English answers. Training it on another 5,000 examples raised Urdu passes from 3 to 8 out of 48 and reduced English passes from 12 to 9 out of 24. Both models missed all eight fresh translations into Urdu. The matched results above and the demo defaults are unchanged.
+
 [Full results and charts](docs/RESULTS.md) · [Independent Evaluation](docs/RESULTS.md#independent-evaluation) · [Failure analysis](docs/RESULTS.md#failure-analysis) · [Artifact checksums](docs/experiment/checksums.sha256)
 
 ## Start here (new to the project)
@@ -218,6 +220,8 @@ The standard recipe below uses 15,000 examples per arm. The [Mac recovery run](d
 **Mac run details.** Preview the Stage 3 commands with `python3.12 run.py stage3 --root work/balanced --budget balanced --dry-run`. Both trainers used `per_device_batch_size=1 gradient_checkpointing=false assistant_logits_only=true logging_steps=1 save_steps=25 max_train_examples=10517` under one `--set`, plus the resolved CPT model path for the CPT arm. The preliminary benchmark used `--benchmark 3` with a pool of 192 examples instead.
 
 The initial CPT arm ran out of memory at update 83. Recovery copied checkpoint 75 and its optimizer and scheduler to a separate root, `work/sft6400`. A local callback enabled non-reentrant activation checkpointing for both arms starting with update 76, cleared the MPS cache at update boundaries during recovery and the direct run, and requested evaluation, saving and stopping at update 100. The standard trainer does not include that one-off callback. The final sample order and learning rates matched across arms. Check `trainer_state.json` and the local `training_window.json` for actual updates. The original `resolved_config.json` records the initial settings.
+
+The [follow-up recipe and replay commands](docs/URDU_FOLLOWUP.md#evaluation-and-replay) use separate local roots, `work/sft10517` and `work/urdu5000`. Keep `work/sft6400` for RQ2, the demo and publication.
 
 Design notes:
 - **Loss on assistant tokens only, without trl.** `render_chatml` reproduces Qwen's ChatML template character for character (a test checks it), and character offsets mark the assistant spans. Labels cover each assistant reply and its closing `<|im_end|>`, so the model learns to stop. A plain `Trainer` keeps resume, callbacks and benchmarking identical to Stage 2 and avoids trl/transformers version conflicts.
