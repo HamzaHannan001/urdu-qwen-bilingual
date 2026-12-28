@@ -358,3 +358,27 @@ def test_explicit_direct_and_alternative_judges(pipeline, monkeypatch):
     pipeline.judge("generations")
     cmd = call.call_args_list[3].args[0]
     assert "groq" in cmd and "--batch" not in cmd and "--rpm" in cmd
+
+
+def test_demo_comparison_is_optional(pipeline):
+    pipeline.a.model = "example/original"
+    pipeline.a.primary_label = None
+    pipeline.a.compare_model = []
+    pipeline.a.compare_label = []
+    pipeline.a.share = False
+    pipeline.run = Mock()
+    pipeline.demo()
+    assert pipeline.run.call_args.args[1:] == ("--model", "example/original")
+    pipeline.a.compare_model = ["example/pilot"]
+    pipeline.a.compare_label = ["New pilot"]
+    pipeline.demo()
+    assert pipeline.run.call_args.args[1:] == (
+        "--model", "example/original", "--compare-model", "example/pilot", "--compare-label", "New pilot")
+    pipeline.a.primary_label = "Bilingual"
+    pipeline.a.compare_model = ["example/conversation", "example/reference"]
+    pipeline.a.compare_label = ["Conversation", "Reference"]
+    pipeline.demo()
+    assert pipeline.run.call_args.args[1:] == (
+        "--model", "example/original", "--primary-label", "Bilingual",
+        "--compare-model", "example/conversation", "--compare-model", "example/reference",
+        "--compare-label", "Conversation", "--compare-label", "Reference")

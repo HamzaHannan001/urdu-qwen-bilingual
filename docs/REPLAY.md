@@ -88,3 +88,23 @@ python -m eval.generate --mode dialogue --prompts eval/dialogue_prompts.jsonl \
 ```
 
 Each model generates its own earlier replies. The output includes the message history, with the last answer and its token count and cutoff flag at the top level. Read the [scoring rules and limitations](CONVERSATION_PILOT.md) before comparing answers. Generation alone does not reproduce the blinded review or the separate general question sets.
+
+## Bilingual balance
+
+The [6,000-example comparison](BILINGUAL_BALANCE.md) used a separate local split and the original 75% Urdu CPT weights. With the recorded artifacts present, verify them from the checkout with `shasum -a 256 -c docs/experiment/balance6000.sha256`. The checksum for the local questions includes the six unscored cases excluded from the public prompt file.
+
+To repeat training with those inputs, activate the project environment and choose a fresh output directory. This starts a new optimizer and trains all 300 updates.
+
+```bash
+OUT=$(mktemp -d work/balance-replay.XXXXXXXX)
+python -m train.sft --config configs/sft_on_cpt.yaml --profile work/sft6400/hw_profile.json \
+  --data-root work/balance6000/data --runs-root "$OUT" --set run_name=balance6000 \
+  model_name_or_path="$PWD/work/balanced/runs/cpt-u75-15M/final" max_length=768 \
+  max_train_examples=null per_device_batch_size=1 gradient_checkpointing=true \
+  examples_per_step=20 num_train_epochs=1 assistant_logits_only=true learning_rate=1.5e-5 \
+  warmup_ratio=0.06 logging_steps=1 save_steps=75 eval_steps=75 eval_max_examples=96 \
+  report_to=none seed=42 sample_max_new_tokens=96 group_by_length=false save_dtype=float32 \
+  delete_checkpoints=false save_total_limit=4 push_to_hub=false
+```
+
+Use the [three-tab launch command](../demo/README.md#three-model-demo) with the appropriate output paths. Keep these checkpoints separate from the matched RQ2 exports.

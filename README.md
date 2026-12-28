@@ -14,11 +14,13 @@ The 28 December 2026 experiment used 15M tokens for continual pre-training (CPT)
 
 CPT improved Urdu text prediction. The difference in answer scores was inconclusive across 60 prompts. The CPT → SFT model hit the output limit on 26 of 30 Urdu responses. Treat these checkpoints as research models.
 
-**[Checkpoint 125 benchmark](docs/CHECKPOINT_125.md).** On the same 60 prompts, step 125 scored 5.81/10, Instruct 5.32 and base 4.92. Only one step-125 answer hit the limit. Its Urdu correctness remained low at 1.93/10. This candidate is separate from the matched comparison. [Try the private demo](demo/README.md) or [replay the experiments](docs/REPLAY.md).
+**[Checkpoint 125 benchmark](docs/CHECKPOINT_125.md).** On the same 60 prompts, step 125 scored 5.81/10, Instruct 5.32 and base 4.92. Only one step-125 answer hit the limit. Its Urdu correctness remained low at 1.93/10. This candidate is separate from the matched comparison. [Launch a local demo](demo/README.md) or [replay the experiments](docs/REPLAY.md).
 
-**[Urdu follow-up](docs/URDU_FOLLOWUP.md).** After completing the 10,517-conversation schedule on the CPT arm, we compared five checkpoints. Step 125 led by two English answers. Training it on another 5,000 examples raised Urdu passes from 3 to 8 out of 48 and reduced English passes from 12 to 9 out of 24. Both models missed all eight fresh translations into Urdu. The matched results above and the demo defaults are unchanged.
+**[Urdu follow-up](docs/URDU_FOLLOWUP.md).** After completing the 10,517-conversation schedule on the CPT arm, we compared five checkpoints. Step 125 led by two English answers. Training it on another 5,000 examples raised Urdu passes from 3 to 8 out of 48 and reduced English passes from 12 to 9 out of 24. Both models missed all eight fresh translations into Urdu. The matched results above are unchanged.
 
-**[Conversation pilot](docs/CONVERSATION_PILOT.md).** An extra 1,500 examples raised short Urdu recall from 3/24 to 13/24 and English recall from 7/24 to 24/24. English factual answers fell from 9/10 to 5/10 and validation loss rose slightly. We kept the original step 125 for the demo.
+**[Conversation pilot](docs/CONVERSATION_PILOT.md).** An extra 1,500 examples raised short Urdu recall from 3/24 to 13/24 and English recall from 7/24 to 24/24. English factual answers fell from 9/10 to 5/10 and validation loss rose slightly. The original step 125 remains the benchmark reference.
+
+**[Three-model demo](demo/README.md#three-model-demo).** The [6,000-example experiment](docs/BILINGUAL_BALANCE.md) started again from CPT. Step 150 opens first and answered 17/32 English and 1/32 Urdu questions correctly on the separate test. Step 225 did best on a narrower Urdu dialogue exercise. Original step 125 is the third tab. The new checkpoints have not taken the formal 60-prompt benchmark.
 
 [Full results and charts](docs/RESULTS.md) · [Independent Evaluation](docs/RESULTS.md#independent-evaluation) · [Failure analysis](docs/RESULTS.md#failure-analysis) · [Artifact checksums](docs/experiment/checksums.sha256)
 
@@ -225,7 +227,7 @@ The standard recipe below uses 15,000 examples per arm. The [Mac recovery run](d
 
 The initial CPT arm ran out of memory at update 83. Recovery copied checkpoint 75 and its optimizer and scheduler to a separate root, `work/sft6400`. A local callback enabled non-reentrant activation checkpointing for both arms starting with update 76, cleared the MPS cache at update boundaries during recovery and the direct run, and requested evaluation, saving and stopping at update 100. The replay option reproduces these update boundaries from a fresh start. The final sample order and learning rates matched across arms. Check `trainer_state.json` and the local `training_window.json` for actual updates. The original `resolved_config.json` records the initial settings.
 
-The [follow-up recipe and replay commands](docs/URDU_FOLLOWUP.md#evaluation-and-replay) use separate local roots, `work/sft10517` and `work/urdu5000`. Keep `work/sft6400` for RQ2, the demo and publication.
+The [follow-up recipe and replay commands](docs/URDU_FOLLOWUP.md#evaluation-and-replay) use separate local roots, `work/sft10517` and `work/urdu5000`. Keep `work/sft6400` for RQ2 and publication. The three-tab demo uses separate checkpoint paths.
 
 Design notes:
 - **Loss on assistant tokens only, without trl.** `render_chatml` reproduces Qwen's ChatML template character for character (a test checks it), and character offsets mark the assistant spans. Labels cover each assistant reply and its closing `<|im_end|>`, so the model learns to stop. A plain `Trainer` keeps resume, callbacks and benchmarking identical to Stage 2 and avoids trl/transformers version conflicts.

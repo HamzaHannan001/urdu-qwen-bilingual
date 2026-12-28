@@ -146,6 +146,10 @@ A separate [conversation pilot](CONVERSATION_PILOT.md) improved short recall in 
 
 See the [checkpoint table, data sources, translation probe and replay commands](URDU_FOLLOWUP.md). These blinded model reviews are separate from Stage 4 judging and the pending human worksheet.
 
+## Bilingual checkpoint comparison
+
+A [separate 6,000-example run](BILINGUAL_BALANCE.md) started from CPT. The [demo](../demo/README.md#three-model-demo) opens on step 150, which passed five more English questions and one fewer Urdu question than original step 125 on the confirmation set. Step 225 led the earlier Urdu dialogue check. These results use a different rubric and different prompts from Stage 4.
+
 ## Reproduction and artifact access
 
 - The experiment used the Mac lockfile, PyTorch MPS, training seed 42, mixture seed 1234, SFT data seed 417 and prompt seed 2026. The checkout was `7b5db04` with the assistant-only projection change included in this branch. [Stage 3](../README.md#stage-3-supervised-fine-tuning-implemented) explains the recovery schedule and its limitations.

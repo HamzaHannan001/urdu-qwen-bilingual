@@ -488,7 +488,16 @@ class Pipeline:
         model = self.a.model or self.p(self.runs, "sft-on-cpt", "final")
         if not self.a.model or os.path.isdir(model):
             self.need(self.p(model, "config.json"), "train the chat model first")
-        self.run(self.p(REPO, "demo", "app.py"), "--model", model, *(["--share"] if self.a.share else []))
+        args = ["--model", model]
+        if self.a.primary_label is not None:
+            args.extend(["--primary-label", self.a.primary_label])
+        for path in self.a.compare_model:
+            args.extend(["--compare-model", path])
+        for label in self.a.compare_label:
+            args.extend(["--compare-label", label])
+        if self.a.share:
+            args.append("--share")
+        self.run(self.p(REPO, "demo", "app.py"), *args)
 
 
 def main():
@@ -506,6 +515,9 @@ def main():
     ap.add_argument("--lora", action="store_true", help="LoRA instead of full fine-tuning (CPT and both SFT runs)")
     ap.add_argument("--no-calibrate", action="store_true", help="stage2: skip calibration, use per-device defaults")
     ap.add_argument("--model", help="demo: model folder or Hub id")
+    ap.add_argument("--primary-label", help="demo: title of the first tab")
+    ap.add_argument("--compare-model", action="append", default=[], help="demo: additional model folder or Hub ID (repeatable)")
+    ap.add_argument("--compare-label", action="append", default=[], help="demo: one title per additional model, in order")
     ap.add_argument("--share", action="store_true", help="demo: temporary public link")
     ap.add_argument("--hf-user", help="publish: Hugging Face username or organization")
     ap.add_argument("--public", action="store_true", help="publish: make the Hub repos public (default private)")
