@@ -2,6 +2,8 @@
 
 CS 417 semester project, LLM Group 01. Plan: [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md). Progress: [`docs/TRACKER.md`](docs/TRACKER.md).
 
+[Technical report (PDF)](docs/report/Qwen-Bilingual-Technical-Report.pdf) · [Editable report (Word)](docs/report/Qwen-Bilingual-Technical-Report.docx) · [Demo weights and access](#hugging-face-hub-model-weights-deliverable)
+
 ## Results from the Mac Studio
 
 The 28 December 2026 experiment used 15M tokens for continual pre-training (CPT) and 6,400 conversations per supervised fine-tuning (SFT) run. Lower test perplexity means better prediction of held-out text. Higher judge scores indicate better answers.
@@ -104,21 +106,21 @@ To repeat the measured Mac runs, use `--replay-mac` with `--budget balanced` for
 
 ## Hugging Face Hub (model weights deliverable)
 
-Publication is pending. The publisher checks partial SFT counts against trainer state and distinguishes the 10,517-example pool from the 6,400 examples consumed. It leaves checkpoint 125 separate. The three planned Hub repositories will each contain a bf16 checkpoint (about 1 GB) and a model card covering data, hyperparameters, evaluation and limitations. The repository names below are placeholders until a namespace is chosen.
+The three demo checkpoints are hosted privately under `junaidalam1177`. Opening the links and downloading the weights requires access to those repositories. The [six-page report](docs/report/Qwen-Bilingual-Technical-Report.pdf) links to the same models on page 6.
 
-| Repo | Model | Ready after |
+| Demo tab | Hugging Face repository | Verified revision |
 |---|---|---|
-| `<user>/qwen2.5-0.5b-urdu-cpt` | continual pre-training checkpoint (75% Urdu, 30M standard or 15M balanced) | Stage 2 |
-| `<user>/qwen2.5-0.5b-urdu-chat` | final chat model: SFT on the CPT model | Stage 3 |
-| `<user>/qwen2.5-0.5b-urdu-sft-direct` | RQ2 control: SFT on the base model | Stage 3 |
+| Bilingual (default) | [qwen2.5-0.5b-urdu-bilingual-150](https://huggingface.co/junaidalam1177/qwen2.5-0.5b-urdu-bilingual-150) | `1cd17d3b` |
+| Conversation | [qwen2.5-0.5b-urdu-conversation-225](https://huggingface.co/junaidalam1177/qwen2.5-0.5b-urdu-conversation-225) | `5b3cd33f` |
+| Original reference | [qwen2.5-0.5b-urdu-chat-125](https://huggingface.co/junaidalam1177/qwen2.5-0.5b-urdu-chat-125) | `dceb8dd5` |
 
-**One-time setup (can be done before training):**
-1. Create a Hugging Face account, or an organization that both group members join. Its name is `<user>` above.
-2. Create an access token with **write** permission: Settings → Access Tokens → New token → Write.
-3. Run `python3.12 run.py hf-login` and enter the token at the prompt. The same login also gives access to the gated FLORES+ dataset (accept its terms first).
-4. The login command checks the active account. By default all runner roots use `work/hf_cache`. An explicit `HF_HOME` overrides that location.
+Each repository includes standalone BF16 weights, a tokenizer, a chat template and a model card. We checked the uploaded files and reloaded each model for Urdu and English generation. The reported scores refer to the source checkpoints. Rounding to BF16 can change individual replies. See the [three-tab launch instructions](demo/README.md#three-model-demo).
 
-**Publishing the completed Mac experiment.** Once the namespace and uploads are approved, preview the three destinations first. Replace `YOUR_NAMESPACE` with the chosen owner.
+### Publishing the matched experiment separately
+
+`run.py publish` targets the main CPT export and the two matched SFT exports. Those weights remain local. The two SFT runs each used 6,400 conversations from the same 10,517-example pool. The publisher checks the training window against trainer state before generating the cards.
+
+For authorized publication, use a token with permission to create and manage the destination repositories. Run `python3.12 run.py hf-login` and check the account before proceeding. Preview the three destinations with the chosen namespace.
 
 ```bash
 python3.12 run.py publish --root work/sft6400 --budget balanced --hf-user YOUR_NAMESPACE --dry-run

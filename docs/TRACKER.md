@@ -7,7 +7,7 @@ Update this file whenever a task starts or finishes: tick it, move it, and add t
 
 ## Current status
 
-Stages 1–4 are complete on the balanced Mac run, including the [Independent Evaluation](RESULTS.md#independent-evaluation). See [results and limitations](RESULTS.md) for the matched comparisons and pilot. The [Urdu follow-up](URDU_FOLLOWUP.md) keeps step 125 as the bilingual reference for further experiments. The 5,000-example export improved Urdu reading and arithmetic but lost English passes. The [checkpoint 125 benchmark](CHECKPOINT_125.md) and local Gradio demo are complete. The [three-model comparison](BILINGUAL_BALANCE.md) opens with step 150. The course still needs hosted weights, the final report and submission checks. The team also planned a manual review worksheet.
+Stages 1–4 are complete on the balanced Mac run, including the [Independent Evaluation](RESULTS.md#independent-evaluation). See [results and limitations](RESULTS.md) for the matched comparisons and pilot. The [Urdu follow-up](URDU_FOLLOWUP.md) keeps step 125 as the bilingual reference for further experiments. The 5,000-example export improved Urdu reading and arithmetic but lost English passes. The [checkpoint 125 benchmark](CHECKPOINT_125.md) and local Gradio demo are complete. The [three-model comparison](BILINGUAL_BALANCE.md) opens with step 150. The [six-page report](report/Qwen-Bilingual-Technical-Report.pdf) links to the [private demo weights](../README.md#hugging-face-hub-model-weights-deliverable). Instructor access and final submission checks remain. The team also planned a manual review worksheet.
 
 ## Live demo comparison
 
@@ -93,8 +93,8 @@ Completed 2026-12-27, 21:16–21:34 PKT · Junaid (Codex) · Mac Studio, base re
 ## Experiment log and remaining work
 
 ### Hugging Face access and publication
-- [ ] Decide the Hub namespace: one member's username, or an organization both members join. Record it here: `<user>` = ______
-- [ ] Create a **write** access token (Settings → Access Tokens)
+- [x] 2026-12-28 · Junaid (Codex) · Selected the personal namespace `junaidalam1177` for the private demo exports.
+- [x] 2026-12-28 · Junaid (Codex) · Verified that the project-local fine-grained token can create private repositories and upload files to them.
 - [x] 2026-12-27 · Junaid (Codex) · Verified project-local Hugging Face login and read 1,012 aligned English and Urdu FLORES+ devtest pairs. Publishing credentials are deferred.
 
 ### Stage 2: CPT (balanced Mac experiment)
@@ -150,15 +150,15 @@ Completed 2026-12-27, 21:16–21:34 PKT · Junaid (Codex) · Mac Studio, base re
 - [x] 2026-12-28 · Junaid (Codex) · Investigated the 0/8 Urdu translation result. The 1,168 Tatoeba conversations covered 584 pairs in both directions. The final export matched no reference exactly on 64 sampled training examples or eight rephrased questions. No generation hit the cap. See the [translation diagnostic](URDU_FOLLOWUP.md#translation-diagnostic) for overlap scores and limitations.
 
 ### Deliverables
-- [ ] Upload the CPT model after Stage 2: `python3.12 run.py publish --root work/sft6400 --budget balanced --hf-user <user>` (private)
-- [ ] Upload both SFT models after Stage 3 (same command; already-uploaded models are updated)
-- [ ] Re-run `publish` after Stage 4 so the model cards include the evaluation results
-- [ ] Review the three model cards; at submission make the repos public (`publish --public`) and put the links in the README and report
+- [x] 2026-12-28 · Junaid (Codex) · Started private publication of the three demo checkpoints at 16:03 PKT. Exported standalone BF16 weights from the original FP32 checkpoints, checking all 290 tensors per model. This release is separate from the matched RQ2 runs.
+- [x] 2026-12-28 · Junaid (Codex) · Confirmed private visibility and verified all eight uploaded files per repository. Downloaded and reloaded 150 (1cd17d3b), 225 (5b3cd33f), 125 (dceb8dd5). Each returned text for both prompts. The English camera answer was correct. The Urdu tree answers were unreliable. This check confirmed the models loaded and generated text.
+- The private release covers the three demo models only. The original CPT, matched CPT → SFT and direct SFT exports remain local. The existing `run.py publish` command targets those research exports and cannot update the demo repositories.
+- [ ] Confirm how the instructor will access the model weights before submission.
 - [x] 2026-12-28 · Junaid (Codex) · Verified the [private Gradio demo](../demo/README.md) with the original checkpoint 125. A hosted Space remains optional.
 - [x] 2026-12-28 · Junaid (Codex) · Recorded [ten failure cases](RESULTS.md#failure-analysis) and the limits of the script check.
-- [ ] Report, 4–6 pages (data, method, results, RQ1, RQ2, failures, limitations; state the budgets and the training engine used)
+- [x] 2026-12-28 · Junaid (Codex) · Checked the six-page report and added all three private Hugging Face links to the PDF and editable copy.
 - [x] 2026-12-28 · Junaid (Codex) · Added README results, charts, checksums and publication instructions.
-- [ ] Add verified Hugging Face links after release.
+- [x] 2026-12-28 · Junaid (Codex) · Prepared the final documentation PR. Added the [PDF](report/Qwen-Bilingual-Technical-Report.pdf), [editable report](report/Qwen-Bilingual-Technical-Report.docx) and private model links. Checked both documents against the three uploaded repositories.
 - [ ] Final reproducibility check and submission
 
 ## Notes

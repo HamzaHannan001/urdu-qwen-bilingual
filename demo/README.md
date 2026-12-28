@@ -20,7 +20,19 @@ Open [the local demo](http://127.0.0.1:7860). To access the work Mac from a lapt
 
 ## Three-model demo
 
-The [comparison](../docs/BILINGUAL_BALANCE.md) opens **Bilingual Assistant · Checkpoint 150** first. Steps 150 and 225 come from the separate 6,000-example training run. Step 125 is the original reference. These are local research models and can give incorrect or empty answers.
+The [comparison](../docs/BILINGUAL_BALANCE.md) opens **Bilingual Assistant · Checkpoint 150** first. Steps 150 and 225 come from the separate 6,000-example training run. Step 125 is the original reference. All three models can give incorrect or empty answers.
+
+With read access to the [private Hugging Face repositories](../README.md#hugging-face-hub-model-weights-deliverable), run these commands from the checkout after setup. Skip login if the project already uses an authorized account.
+
+```bash
+python3.12 run.py hf-login
+python3.12 run.py demo \
+  --model junaidalam1177/qwen2.5-0.5b-urdu-bilingual-150 --primary-label "Bilingual Assistant · Checkpoint 150" \
+  --compare-model junaidalam1177/qwen2.5-0.5b-urdu-conversation-225 --compare-label "Conversational Assistant · Checkpoint 225" \
+  --compare-model junaidalam1177/qwen2.5-0.5b-urdu-chat-125 --compare-label "Original Assistant · Checkpoint 125"
+```
+
+To use the original local checkpoints instead, run the following command.
 
 ```bash
 python3.12 run.py demo \
@@ -58,7 +70,7 @@ python3.12 run.py demo --root work/sft6400 --budget balanced
 
 This loads the CPT → SFT export. Use `--model work/sft6400/runs/sft-on-base/final` for the direct SFT control. Gradio defaults to loopback. Leave `--share` off unless you intend to create a public link.
 
-Both models may repeat themselves, invent facts or mistranslate text. On the 60-prompt evaluation, the CPT → SFT model reached the generation limit on 26 of 30 Urdu answers. Verify answers independently. Hub publication is pending.
+Both models may repeat themselves, invent facts or mistranslate text. On the 60-prompt evaluation, the CPT → SFT model reached the generation limit on 26 of 30 Urdu answers. Verify answers independently. The matched research exports remain local.
 
 The later [Urdu experiments](../docs/URDU_FOLLOWUP.md) are separate. For a local comparison with the additional 5,000-example export, use `python3.12 run.py demo --root work/sft6400 --budget balanced --model work/urdu5000/runs/urdu5000/final` with the saved weights present. This model answered more Urdu reading and arithmetic questions but fewer English questions on the fresh test.
 
