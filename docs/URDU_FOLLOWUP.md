@@ -2,6 +2,8 @@
 
 **Keep checkpoint 125 as the bilingual reference for further experiments.** An extra 5,000 examples helped on short Urdu passages and arithmetic. English accuracy fell on both question sets and translation remained weak. The [matched RQ2 comparison](RESULTS.md#rq2--does-cpt-improve-the-chat-model) still uses 6,400 conversations per arm. Only the CPT → SFT arm received the extra training described here.
 
+We subsequently [evaluated step 125 against base and Instruct](CHECKPOINT_125.md) on the original benchmark. The [training recipes](REPLAY.md) now cover the matched prefix, continuation and additional Urdu run.
+
 ## Completing the original schedule
 
 We resumed a copy of checkpoint 75 with its optimizer, scheduler and random state on the M1 Max at revision `1e9b502`. We kept seed 42, length grouping, the 165-update cosine schedule and a batch of 64 (21 in the last update). From update 76 we used non-reentrant activation checkpointing and cleared the MPS cache at update boundaries. Replaying updates 76–100 reproduced the batch hashes and learning rates. Loss and gradient norm differences stayed below 0.000012 and 0.00055 respectively.
@@ -103,4 +105,4 @@ shasum -a 256 -c docs/experiment/followup.sha256
 HF_HUB_OFFLINE=1 .venv/bin/python -m eval.translation_probe --root work/urdu5000
 ```
 
-The first command checks the [artifact manifest](experiment/followup.sha256). The second recounts saved decisions for checkpoint selection, the repeated set and the fresh test without loading models. Missing task counts in its output mean zero passes. The third runs 72 local generations on the final export. The private inputs, blinded mappings, attribution records, local training launchers and weights remain in the experiment workspace. A fresh clone can run the fixture tests with `.venv/bin/python -m pytest -q tests/test_followup.py` after setup. It cannot reconstruct the experiments from hashes alone.
+The first command checks the [artifact manifest](experiment/followup.sha256). The second recounts saved decisions for checkpoint selection, the repeated set and the fresh test without loading models. Missing task counts in its output mean zero passes. The third runs 72 local generations on the final export. The private inputs, blinded mappings, attribution records, historical launchers and weights remain in the experiment workspace. A fresh clone can run the fixture tests with `.venv/bin/python -m pytest -q tests/test_followup.py` after setup. It cannot reconstruct the experiments from hashes alone.

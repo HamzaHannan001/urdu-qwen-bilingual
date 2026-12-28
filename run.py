@@ -74,6 +74,9 @@ class Pipeline:
         self.a = a
         self.budget_name = getattr(a, "budget", "standard")
         self.budget = BUDGETS[self.budget_name]
+        self.replay_mac = getattr(a, "replay_mac", False)
+        if self.replay_mac and (self.budget_name != "balanced" or a.engine != "torch" or a.lora):
+            raise SystemExit("--replay-mac requires --budget balanced with full PyTorch training")
         self.root = os.path.abspath(os.path.expanduser(a.root))
         self.data = os.path.join(self.root, "data")
         self.runs = os.path.join(self.root, "runs")
@@ -297,6 +300,10 @@ class Pipeline:
 
     def cpt(self, config, run_name, overrides):
         """One CPT run with the selected engine; an MLX failure falls back to PyTorch."""
+        if self.replay_mac:
+            overrides = [*overrides, "per_device_batch_size=1", "gradient_checkpointing=false",
+                         "logging_steps=1", "precision=fp32", "optim=adamw_torch", "dataloader_num_workers=0",
+                         "save_steps=20" if run_name.startswith("abl-") else "save_steps=25"]
         args = ["--config", config, "--data-root", self.data, "--runs-root", self.runs,
                 "--set", f"run_name={run_name}", *overrides]
         lora = ["method=lora", "learning_rate=2.0e-4", "weight_decay=0.0"] if self.a.lora else []
@@ -319,7 +326,7 @@ class Pipeline:
     def stage2(self):
         self.require_data()
         self.need(self.p(self.data, "mixtures", self.budget.main_mix, "mixture_stats.json"), "run stage1 first")
-        if not self.a.no_calibrate:
+        if not self.a.no_calibrate and not self.replay_mac:
             self.calibrate(force=False)
         self.a.engine = self.engine()
         print(f"CPT engine: {self.a.engine}")
@@ -340,11 +347,16 @@ class Pipeline:
         self.need(self.p(cpt_final, "config.json"), "run stage2 first (main CPT run)")
         lora = ["method=lora", "learning_rate=1.0e-4"] if self.a.lora else []   # same for both RQ2 runs
         common = ["--data-root", self.data, "--runs-root", self.runs]
-        self.step("SFT on the CPT model (final chat model)")
-        self.run("-m", "train.sft", "--config", "configs/sft_on_cpt.yaml", *common,
-                 "--set", f"model_name_or_path={cpt_final}", *lora)
-        self.step("SFT on the base model (RQ2 control)")
-        self.run("-m", "train.sft", "--config", "configs/sft_on_base.yaml", *common, *(["--set", *lora] if lora else []))
+        for start in ("cpt", "base"):
+            self.step(f"SFT on the {start} model")
+            config = f"configs/sft_on_{start}.yaml"
+            overrides = [f"model_name_or_path={cpt_final}"] if start == "cpt" else []
+            if self.replay_mac:
+                config = "configs/sft_matched.yaml"
+                if start == "base":
+                    overrides = ["run_name=sft-on-base", "model_name_or_path=Qwen/Qwen2.5-0.5B"]
+            overrides.extend(lora)
+            self.run("-m", "train.sft", "--config", config, *common, *(["--set", *overrides] if overrides else []))
         self.run("-m", "train.plot_curves", self.p(self.runs, "sft-on-cpt"), self.p(self.runs, "sft-on-base"),
                  "--out", self.p(self.figs, "sft_curves.png"))
 
@@ -484,6 +496,8 @@ def main():
     ap.add_argument("command", choices=["setup", "download-a1-corpus", "hf-login", "check", "all", "stage1",
                                         "calibrate", "stage2", "stage3", "stage4", "demo", "publish"])
     ap.add_argument("--budget", choices=BUDGETS, default="standard", help="CPT budgets for the selected output root")
+    ap.add_argument("--replay-mac", action="store_true",
+                    help="reproduce the balanced Mac CPT settings and matched 100-update SFT runs")
     ap.add_argument("--a1", help="Assignment 1 download and input directory (default: <root>/train_data)")
     ap.add_argument("--translation-source", choices=["flores", "opus"], default="flores")
     ap.add_argument("--root", default=os.path.join(REPO, "work"), help="output folder (default: <repo>/work)")

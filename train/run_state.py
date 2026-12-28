@@ -58,7 +58,14 @@ def prepare_run(out_dir: str | Path, cfg: dict, data_root: str | Path, *,
 
     if has_checkpoint and cfg.get("retrain"):
         raise SystemExit(f"{out}: checkpoints exist. Use a new run name or root to train from scratch.")
-    if final.exists() and not has_checkpoint and not cfg.get("retrain"):
+    # A retained SFT checkpoint can be an evaluation candidate from an already completed window.
+    finished_window = False
+    if stage == "sft" and has_checkpoint and final.exists() and (out / "trainer_state.json").exists():
+        state = json.loads((out / "trainer_state.json").read_text())
+        end = cfg.get("stop_after_updates") or state.get("max_steps")
+        finished_window = (end is not None and state.get("global_step") == end
+                           and cfg.get("max_steps", -1) <= state.get("max_steps", 0))
+    if final.exists() and (not has_checkpoint or finished_window) and not cfg.get("retrain"):
         require_export(out, stage)
         print(f"{cfg.get('run_name', out.name)} is already finished ({final}); skipping.")
         return False

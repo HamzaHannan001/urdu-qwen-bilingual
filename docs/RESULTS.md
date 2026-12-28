@@ -118,6 +118,10 @@ On 30 Urdu-target prompts, CPT → SFT averaged **9.13/10 for language consisten
 
 The narrow Arabic letter-variant check flagged no responses. It does not measure broader spelling quality. The English example illustrates an individual regression. The full test results above provide the English retention comparison.
 
+## Candidate benchmark
+
+The original continuation checkpoint 125 scored **5.81/10** on the same 60 prompts. Its head-to-head scores were 57.9% against Instruct and 53.3% against base. Both preference intervals include 50%. Its Urdu correctness score was only 1.93/10. See the [formal evaluation](CHECKPOINT_125.md) and [replay procedure](REPLAY.md). These results do not replace the matched RQ2 comparison.
+
 ## Follow-up Urdu pilot
 
 After Stage 4 we fine-tuned a copy of CPT → SFT checkpoint 75 on a different mix of 1,347 Urdu and 429 English conversations. The one-pass pilot used a fresh optimizer, shuffled examples, synthetic and original data, and 111 updates. It stays outside RQ2.

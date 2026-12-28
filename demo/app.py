@@ -113,8 +113,8 @@ def build_demo(model, tok, title="Urdu–English Qwen2.5-0.5B assistant"):
              gr.Slider(32, 1024, value=384, step=32, label="Max new tokens")]
     kwargs = dict(fn=make_chat_fn(model, tok), title=title, examples=[[e] for e in EXAMPLES],
                   additional_inputs=extra, additional_inputs_accordion="Generation settings",
-                  description="Ask in Urdu or English; the assistant replies in the language of your question. "
-                              "اردو یا انگریزی میں سوال پوچھیں۔ A 0.5B model: expect mistakes, check facts.")
+                  description="Ask in Urdu or English. اردو یا انگریزی میں سوال پوچھیں۔ "
+                              "This research model can repeat itself or give incorrect answers.")
     if "type" in inspect.signature(gr.ChatInterface).parameters:   # Gradio 5 needs messages format explicitly
         kwargs["type"] = "messages"
     blocks_kw = {"title": title}
@@ -134,10 +134,15 @@ def main():
     p.add_argument("--model", default=os.environ.get("MODEL_ID", "runs/sft-on-cpt/final"))
     p.add_argument("--share", action="store_true", help="temporary public gradio.live link")
     p.add_argument("--port", type=int, default=int(os.environ.get("PORT", 7860)))
+    p.add_argument("--host", default=os.environ.get("GRADIO_SERVER_NAME", "127.0.0.1"))
     a = p.parse_args()
     model, tok = load(a.model)
-    build_demo(model, tok).queue().launch(share=a.share, server_name="0.0.0.0", server_port=a.port,
-                                         **launch_kwargs())
+    title = "Urdu–English Qwen2.5-0.5B assistant"
+    checkpoint = os.path.basename(os.path.normpath(a.model))
+    if re.fullmatch(r"checkpoint-\d+", checkpoint):
+        title += f" · {checkpoint}"
+    build_demo(model, tok, title).queue().launch(share=a.share, server_name=a.host, server_port=a.port,
+                                                **launch_kwargs())
 
 
 if __name__ == "__main__":

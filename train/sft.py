@@ -17,6 +17,7 @@
   and tokenizer.eos_token = <|im_end|> (the Qwen Instruct convention), plus a few sample replies.
 """
 import argparse
+import gc
 import inspect
 import json
 import math
@@ -25,7 +26,7 @@ import time
 
 import torch
 from datasets import Dataset
-from transformers import AutoTokenizer, Trainer, TrainingArguments
+from transformers import AutoTokenizer, Trainer, TrainerCallback, TrainingArguments
 from transformers.trainer_utils import get_last_checkpoint
 
 from data_prep.common import SYSTEM_PROMPT, read_jsonl
@@ -115,6 +116,47 @@ def length_grouping_kwargs():
     return {"group_by_length": True, "length_column_name": "length"}
 
 
+class TrainingWindow(TrainerCallback):
+    """Stop at an update boundary without shortening the scheduler or reshuffling the pool."""
+
+    def __init__(self, cfg: dict, scheduled: int):
+        self.scheduled = scheduled
+        self.stop = cfg.get("stop_after_updates")
+        self.start = cfg.get("checkpointing_from_update")
+        self.clear_cache = cfg.get("clear_mps_cache", False)
+        for value in (self.stop, self.start):
+            if value is not None and (type(value) is not int or not 1 <= value <= scheduled):
+                raise ValueError(f"Update must be between 1 and {scheduled}")
+        if self.start and (cfg.get("gradient_checkpointing") or self.start > (self.stop or scheduled)):
+            raise ValueError("Delayed checkpointing requires an initially disabled, reachable update")
+        if self.stop and (cfg.get("num_train_epochs") != 1 or cfg.get("max_steps", -1) > 0):
+            raise ValueError("stop_after_updates requires a one-epoch schedule without max_steps")
+        self.activated = False
+
+    def on_train_begin(self, args, state, control, **kwargs):
+        if state.max_steps != self.scheduled or state.global_step >= (self.stop or self.scheduled):
+            raise ValueError("Unexpected SFT schedule or checkpoint already at the requested boundary")
+
+    def on_step_begin(self, args, state, control, model, **kwargs):
+        if self.start and not self.activated and state.global_step + 1 >= self.start:
+            if hasattr(model, "activation_checkpointing_enable"):
+                model.activation_checkpointing_enable(activation_checkpointing_kwargs={"use_reentrant": False})
+            else:
+                model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+            self.activated = True
+
+    def on_step_end(self, args, state, control, **kwargs):
+        if self.clear_cache and args.device.type == "mps":
+            if state.global_step % 5 == 0:
+                gc.collect()
+            torch.mps.synchronize()
+            torch.mps.empty_cache()
+        if state.global_step == self.stop:
+            control.should_training_stop = control.should_save = True
+            control.should_evaluate = args.do_eval
+        return control
+
+
 def chat_generation_config(model, tok):
     im_end = tok.convert_tokens_to_ids(IM_END)
     eot = tok.convert_tokens_to_ids("<|endoftext|>")
@@ -154,6 +196,8 @@ def main():
     p.add_argument("--profile", default=None, help="hardware profile from train.calibrate (default: $HW_PROFILE)")
     a = p.parse_args()
     cfg, hw_sources = device.resolve(load_config(a.config, a.set), "sft", device.load_profile(a.profile))
+    if not cfg.get("model_name_or_path"):
+        p.error("Supply the starting checkpoint with --set model_name_or_path=PATH")
     out_dir = os.path.join(a.runs_root, cfg["run_name"] + ("-benchmark" if a.benchmark else ""))
     world = int(os.environ.get("WORLD_SIZE", 1))
     if not a.benchmark and not prepare_run(out_dir, cfg, a.data_root, stage="sft", engine="torch", world_size=world):
@@ -182,6 +226,14 @@ def main():
     if total_steps <= 0:
         total_steps = math.ceil(len(train) * cfg.get("num_train_epochs", 2) / examples_per_step)
     warmup_steps = max(1, round(cfg.get("warmup_ratio", 0.03) * total_steps))
+    window = None
+    if not a.benchmark and any(cfg.get(k) is not None for k in
+                               ("stop_after_updates", "checkpointing_from_update", "clear_mps_cache")):
+        window = TrainingWindow(cfg, total_steps)
+        if window.stop and len(train) != cfg.get("max_train_examples"):
+            raise ValueError("The SFT pool does not match max_train_examples")
+        if window.stop and world != 1:
+            raise ValueError("Partial-epoch example counts require single-process training")
 
     os.makedirs(out_dir, exist_ok=True)
     data_stats = {"train_examples": len(train), "val_examples": {k: len(v) for k, v in evals.items()},
@@ -216,7 +268,7 @@ def main():
         report_to="none" if a.benchmark else cfg.get("report_to", "tensorboard"),
         dataloader_num_workers=cfg["dataloader_num_workers"],
         ddp_find_unused_parameters=False if world > 1 else None,
-        remove_unused_columns=False, **length_grouping_kwargs(),
+        remove_unused_columns=False, **(length_grouping_kwargs() if cfg.get("group_by_length", True) else {}),
     )
     keep = ["input_ids", "labels", "length"]
     trainer = Trainer(model=model, args=args, train_dataset=train.select_columns(keep),
@@ -227,6 +279,8 @@ def main():
                       callbacks=[Throughput(round(examples_per_step * mean_len))])  # approx. tokens/step
     cbs = trainer.callback_handler.callbacks
     cbs.insert(0, cbs.pop(next(i for i, c in enumerate(cbs) if isinstance(c, Throughput))))
+    if window:
+        trainer.add_callback(window)
 
     summary = {"run_name": cfg["run_name"], "model_name_or_path": cfg["model_name_or_path"],
                "examples_per_step": examples_per_step, "grad_accum": accum, **data_stats,
@@ -244,9 +298,21 @@ def main():
         elif os.path.exists(summary_path):
             summary["before"] = json.load(open(summary_path)).get("before")
             summary["resumed_from"] = last
+            if window:
+                # Recreate the initial evaluation loaders before sampling the shuffled epoch.
+                trainer.evaluate()
 
     t0 = time.time()
     result = trainer.train(resume_from_checkpoint=last)
+    if window and trainer.state.global_step != (window.stop or total_steps):
+        raise RuntimeError("SFT ended outside the requested training window")
+    if window and window.stop:
+        record = dict(run=cfg["run_name"], original_pool=len(train), scheduled_updates=total_steps,
+                      updates=trainer.state.global_step, examples=min(len(train), window.stop * examples_per_step))
+        if window.start:
+            record["activation_checkpointing_from_update"] = window.start
+        with open(os.path.join(out_dir, "training_window.json"), "w") as f:
+            json.dump(record, f, indent=2)
     summary["train_runtime_hours"] = round((time.time() - t0) / 3600, 3)
     summary["train_metrics"] = result.metrics
     if trainer.is_world_process_zero() and not a.benchmark:   # full log history for plot_curves

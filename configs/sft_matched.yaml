@@ -1,0 +1,15 @@
+# Mac RQ2 replay. Both arms use the same prefix of a one-epoch schedule.
+base: sft_on_cpt.yaml
+model_name_or_path: runs/cpt-u75-15M/final
+max_train_examples: 10517
+stop_after_updates: 100
+per_device_batch_size: 1
+precision: fp32
+optim: adamw_torch
+dataloader_num_workers: 0
+assistant_logits_only: true
+gradient_checkpointing: false
+checkpointing_from_update: 76
+clear_mps_cache: true
+logging_steps: 1
+save_steps: 25

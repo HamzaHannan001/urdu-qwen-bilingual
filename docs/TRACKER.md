@@ -7,7 +7,13 @@ Update this file whenever a task starts or finishes: tick it, move it, and add t
 
 ## Current status
 
-Stages 1–4 are complete on the balanced Mac run, including the [Independent Evaluation](RESULTS.md#independent-evaluation). See [results and limitations](RESULTS.md) for the matched comparisons and pilot. The [Urdu follow-up](URDU_FOLLOWUP.md) keeps step 125 as the bilingual reference for further experiments. The 5,000-example export improved Urdu reading and arithmetic but lost English passes. Remaining work includes the manual worksheet, Hub release, demo, course report and final reproducibility check.
+Stages 1–4 are complete on the balanced Mac run, including the [Independent Evaluation](RESULTS.md#independent-evaluation). See [results and limitations](RESULTS.md) for the matched comparisons and pilot. The [Urdu follow-up](URDU_FOLLOWUP.md) keeps step 125 as the bilingual reference for further experiments. The 5,000-example export improved Urdu reading and arithmetic but lost English passes. The [checkpoint 125 benchmark](CHECKPOINT_125.md) and local Gradio demo are complete. Remaining work includes the planned manual worksheet, Hub release, course report and final submission checks.
+
+## Checkpoint 125 evaluation and release preparation
+
+- [x] 2026-12-28 · Junaid (Codex) · Started at 13:20 PKT on `e69bd98`. Verified the 60 original step-125 responses and 120 prior baseline ratings. Scored 60 new responses and 240 order-balanced comparisons. All 420 records verified. Step 125 scored 5.81/10 and hit the cap once. New cost USD 0.278523, cumulative USD 0.897830. The WikiText cache lacked the test data, so we streamed the pinned split and matched all three datasets' baseline coverage. [Scores and limitations](CHECKPOINT_125.md).
+- [x] 2026-12-28 · Junaid (Codex) · Started a loopback-only Gradio demo of the original checkpoint 125 and checked both languages. The model gave the wrong capital of Pakistan. Verified 24 artifact digests and reproduced both the summary and report tables byte for byte from a copy.
+- [x] 2026-12-28 · Junaid (Codex) · Added the [Mac replay instructions](REPLAY.md), recorded partial-window counts and corrected card generation. The first three updates of two tiny runs matched exactly in learning rate and loss. All three card previews passed with no private paths. The Stage 3–4 smoke suite passed 17 checks with mock judging and the offline suite passed 135 tests. No model upload or retraining of the research models.
 
 ## Done
 
@@ -132,7 +138,7 @@ Completed 2026-12-27, 21:16–21:34 PKT · Junaid (Codex) · Mac Studio, base re
 - [ ] Upload both SFT models after Stage 3 (same command; already-uploaded models are updated)
 - [ ] Re-run `publish` after Stage 4 so the model cards include the evaluation results
 - [ ] Review the three model cards; at submission make the repos public (`publish --public`) and put the links in the README and report
-- [ ] Gradio demo (`python3.12 run.py demo --root work/sft6400`); optional HF Space
+- [x] 2026-12-28 · Junaid (Codex) · Verified the [private Gradio demo](../demo/README.md) with the original checkpoint 125. A hosted Space remains optional.
 - [x] 2026-12-28 · Junaid (Codex) · Recorded [ten failure cases](RESULTS.md#failure-analysis) and the limits of the script check.
 - [ ] Report, 4–6 pages (data, method, results, RQ1, RQ2, failures, limitations; state the budgets and the training engine used)
 - [x] 2026-12-28 · Junaid (Codex) · Added README results, charts, checksums and publication instructions.
