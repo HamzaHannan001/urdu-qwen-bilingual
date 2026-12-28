@@ -2,6 +2,20 @@
 
 CS 417 semester project, LLM Group 01. Plan: [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md). Progress: [`docs/TRACKER.md`](docs/TRACKER.md).
 
+## Results from the Mac Studio
+
+The 28 December 2026 experiment used 15M tokens for continual pre-training (CPT) and 6,400 conversations per supervised fine-tuning (SFT) run. Lower test perplexity means better prediction of held-out text. Higher judge scores indicate better answers.
+
+| Model | Urdu perplexity | English perplexity (FineWeb) | Judge score / 10 |
+|---|---:|---:|---:|
+| CPT → SFT | 6.70 | 14.22 | 5.20 |
+| Direct SFT | 8.95 | 14.17 | 4.96 |
+| Qwen2.5-0.5B-Instruct | 12.05 | 14.07 | 5.32 |
+
+CPT improved Urdu text prediction. The difference in answer scores was inconclusive across 60 prompts. The CPT → SFT model hit the output limit on 26 of 30 Urdu responses. Treat these checkpoints as research models.
+
+[Full results and charts](docs/RESULTS.md) · [Independent Evaluation](docs/RESULTS.md#independent-evaluation) · [Failure analysis](docs/RESULTS.md#failure-analysis) · [Artifact checksums](docs/experiment/checksums.sha256)
+
 ## Start here (new to the project)
 
 1. **Clone** the repo on the training machine (the Mac Studio): `git clone https://github.com/HamzaHannan001/urdu-qwen-bilingual.git`
@@ -82,7 +96,7 @@ The [tracker](docs/TRACKER.md) lists the Mac run's batch and checkpoint override
 
 ## Hugging Face Hub (model weights deliverable)
 
-Three models are published, each with a generated model card (data, hyper-parameters, evaluation, limitations). The weights are merged checkpoints in bf16 (about 1 GB each); LoRA runs are merged before saving.
+Publication is pending. The three planned Hub repositories will each contain a bf16 checkpoint (about 1 GB) and a model card covering data, hyperparameters, evaluation and limitations. The repository names below are placeholders until a namespace is chosen.
 
 | Repo | Model | Ready after |
 |---|---|---|
@@ -96,13 +110,13 @@ Three models are published, each with a generated model card (data, hyper-parame
 3. Run `python3.12 run.py hf-login` and enter the token at the prompt. The same login also gives access to the gated FLORES+ dataset (accept its terms first).
 4. The login command checks the active account. By default all runner roots use `work/hf_cache`. An explicit `HF_HOME` overrides that location.
 
-**Upload:**
+**Publishing the completed Mac experiment.** Once the namespace and uploads are approved, preview the three destinations first. Replace `YOUR_NAMESPACE` with the chosen owner.
+
 ```bash
-python3.12 run.py publish --hf-user <user>             # uploads every model that is trained so far (private repos)
-python3.12 run.py publish --hf-user <user>             # re-run after stage4: refreshes the cards with the results
-python3.12 run.py publish --hf-user <user> --public    # at submission: make the repos public
+python3.12 run.py publish --root work/sft6400 --budget balanced --hf-user YOUR_NAMESPACE --dry-run
 ```
-Repos are created automatically and stay private until `--public`. Review each card (`work/runs/<run>/final/README.md`) before making it public. To demo from the Hub, set `MODEL_ID=<user>/qwen2.5-0.5b-urdu-chat` (see `demo/README.md`).
+
+Remove `--dry-run` to upload privately. For other experiments, use their matching root and budget. Repeating the upload after evaluation refreshes the cards. Check each card in `<root>/runs/<run>/final/README.md` for the actual training budget and limitations before using `--public`. See the [demo instructions](demo/README.md) for local and Hub models.
 
 ## Hardware: one code path, tuned per machine
 
@@ -197,10 +211,18 @@ python -m train.sft --config configs/sft_on_base.yaml --data-root work/data --ru
 python -m train.plot_curves work/runs/sft-on-cpt work/runs/sft-on-base --out work/figures/sft_curves.png
 ```
 
+**Optional Mac optimization.** With the pinned Qwen environment, the direct trainer accepts `--set assistant_logits_only=true`. This keeps every input token in the attention context and skips vocabulary projections at positions that do not contribute to the assistant loss. The option defaults to off. Apply identical overrides to both RQ2 runs and preserve them on resume.
+
+The standard recipe below uses 15,000 examples per arm. The [Mac recovery run](docs/TRACKER.md#stage-3-sft-matched-mac-runs) used a 10,517-example pool, seed 42 and a 165-update cosine schedule. The local launcher stopped both arms at update 100 (6,400 conversations). Setting `max_train_examples=6400` changes the sample order and `max_steps=100` changes the schedule. The balanced flag only changes CPT.
+
+**Mac run details.** Preview the Stage 3 commands with `python3.12 run.py stage3 --root work/balanced --budget balanced --dry-run`. Both trainers used `per_device_batch_size=1 gradient_checkpointing=false assistant_logits_only=true logging_steps=1 save_steps=25 max_train_examples=10517` under one `--set`, plus the resolved CPT model path for the CPT arm. The preliminary benchmark used `--benchmark 3` with a pool of 192 examples instead.
+
+The initial CPT arm ran out of memory at update 83. Recovery copied checkpoint 75 and its optimizer and scheduler to a separate root, `work/sft6400`. A local callback enabled non-reentrant activation checkpointing for both arms starting with update 76, cleared the MPS cache at update boundaries during recovery and the direct run, and requested evaluation, saving and stopping at update 100. The standard trainer does not include that one-off callback. The final sample order and learning rates matched across arms. Check `trainer_state.json` and the local `training_window.json` for actual updates. The original `resolved_config.json` records the initial settings.
+
 Design notes:
 - **Loss on assistant tokens only, without trl.** `render_chatml` reproduces Qwen's ChatML template character for character (a test checks it), and character offsets mark the assistant spans. Labels cover each assistant reply and its closing `<|im_end|>`, so the model learns to stop. A plain `Trainer` keeps resume, callbacks and benchmarking identical to Stage 2 and avoids trl/transformers version conflicts.
 - **RQ2 fairness by construction.** `sft_on_base.yaml` inherits from `sft_on_cpt.yaml` and changes only the starting model and the run name: same data, order, hyper-parameters and seed.
-- **Fixed global batch of 64 conversations, 1 epoch over a fixed 15k-conversation subset, LR 2e-5 (cosine, 3% warmup).** Length-grouped sampling reduces padding (`group_by_length` on 4.x, `train_sampling_strategy` on 5.x). NEFTune is one flag (`neftune_noise_alpha=5`) for the optional ablation.
+- **Standard recipe with a global batch of 64 conversations, 1 epoch over a fixed 15k-conversation subset, LR 2e-5 (cosine, 3% warmup).** Length-grouped sampling reduces padding (`group_by_length` on 4.x, `train_sampling_strategy` on 5.x). NEFTune is one flag (`neftune_noise_alpha=5`) for the optional ablation.
 - **Chat-ready checkpoint.** `final/` stops at `<|im_end|>` (generation config and tokenizer EOS), uses greedy decoding with repetition penalty 1.1, and `sft_summary.json` stores four sample replies for a quick check.
 
 ## Stage 4: evaluation, ablations and demo (implemented)
@@ -214,20 +236,19 @@ Design notes:
 | Tables, figures, RQ1 trade-off, RQ2 significance, failure-case candidates | `eval/aggregate.py` |
 | Gradio chat demo (streaming, RTL, Urdu normalisation; Space-ready) | `demo/app.py` |
 
+Preview the complete commands for all nine perplexity models, five response models, two pairwise comparisons and aggregation before submitting requests. From the checkout, choose the preview for your root.
+
 ```bash
-python -m eval.perplexity --model base=Qwen/Qwen2.5-0.5B --model sft-on-cpt=work/runs/sft-on-cpt/final --out work/results/ppl \
-    --dataset ur=work/data/urdu/test.jsonl.gz --dataset en_fineweb=work/data/english/heldout.jsonl.gz --dataset en_wikitext=hf:wikitext
-python -m eval.generate --out work/results/generations --model sft-on-cpt=work/runs/sft-on-cpt/final --model instruct=Qwen/Qwen2.5-0.5B-Instruct
-python -m eval.generate --out work/results/generations --model base=Qwen/Qwen2.5-0.5B --mode fewshot
-python -m eval.auto_metrics --gens work/results/generations --out work/results/auto_metrics.json
-python -m eval.judge pointwise --backend openai --batch --models sft-on-cpt sft-on-base instruct base cpt --gens work/results/generations --out work/results/judge
-python -m eval.judge pairwise --backend openai --batch --pair sft-on-cpt:instruct --pair sft-on-cpt:sft-on-base --gens work/results/generations --out work/results/judge
-# Repeat both judge commands until complete before continuing.
-python -m eval.judge spotcheck --n 15 --gens work/results/generations --out work/results/judge
-python -m eval.aggregate --results work/results --rq1-models abl-u50 abl-u75 abl-u90 abl-u100
-python demo/app.py --model work/runs/sft-on-cpt/final
+# Standard experiment
+python3.12 run.py stage4 --dry-run
+
+# Completed Mac experiment, with local recovery outputs present
+python3.12 run.py stage4 --root work/sft6400 --budget balanced --dry-run
 ```
-`python3.12 run.py stage4` runs evaluation through aggregation. Results default to `work/results/`. Launch the demo separately. Generation and perplexity caches check local files and settings before reuse. Hub IDs alone do not pin a remote revision.
+
+Remove `--dry-run` to execute the selected pipeline. [Judge credentials and spending limits](#judge-credentials) apply. Results default to `work/results/`. The Mac experiment used `work/sft6400/results/`. The [results guide](docs/RESULTS.md#reproduction-and-artifact-access) covers regenerating the tables offline.
+
+The judge produces a 15-item worksheet. Keep completed reviews outside the generated results folder. [Independent Evaluation](docs/RESULTS.md#independent-evaluation) describes the separate blinded check of those decisions. Launch the [demo](demo/README.md) separately.
 
 Design notes:
 - **Perplexity is computed over every token exactly once.** Windows of 1,024 tokens advance by 512, so each scored token has at least 512 tokens of context. Document separators are not scored, which makes bits per byte (NLL / ln 2 / UTF-8 bytes) exact and comparable with the A1 tokenizer analysis. A test checks the strided sum against a single forward pass.

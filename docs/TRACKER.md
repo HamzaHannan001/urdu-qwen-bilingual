@@ -5,7 +5,13 @@ Machine: Mac Studio, Apple M1 Max, 32 GB, about 150 GB free. Entry point: `pytho
 
 Update this file whenever a task starts or finishes: tick it, move it, and add the date and your name.
 
+## Current status
+
+Stages 1–4 are complete on the balanced Mac run, including the [Independent Evaluation](RESULTS.md#independent-evaluation). See [results and limitations](RESULTS.md) for the matched comparisons and the separate Urdu pilot. Remaining work includes the manual worksheet, Hub release, demo, course report and final reproducibility check.
+
 ## Done
+
+- [x] 2026-12-28 · Junaid (Codex) · Prepared the Stage 3 and results PR starting at 11:00 PKT. Corrected the Stage 4 demo and publication hints to preserve the selected root and budget. All 125 offline tests passed with an isolated copy of the Mac smoke fixtures. Rebuilt Stage 4 tables and the summary from a copy of the saved outputs. Both files matched byte for byte. Verified the seven main experiment exports against evaluation hashes.
 
 - [x] 2026-12-27 · Junaid (Codex) · Reviewed the local pipeline before the first experiment. Fixed unequal packing across chunks, checked RQ2 starting weights, blocked incomplete Hub exports and released holds on interrupted pre-submission uploads. All 114 offline tests passed. Repacked and reloaded 976 blocks from cached smoke inputs. Real training and full scoring remain pending.
 - [x] 2026-12-27 · Junaid (Codex) · Set GPT-6.2 Sol to medium and verified both uploaded Batch request files. Six synthetic Urdu/English prompts (QA, translation and summarization) with two candidate answers each produced 12 valid pointwise and 12 valid pairwise judgments. Pointwise used 6,533 input and 1,186 completion tokens. Pairwise used 5,532 and 822. At Batch rates this totals USD 0.022105. The API reported zero reasoning tokens. Peak completion was 134, no truncations or order flips. Retain the 2,048 cap. These are pilot measurements only. All 112 offline tests passed.
@@ -46,7 +52,7 @@ Completed 2026-12-27, 21:16–21:34 PKT · Junaid (Codex) · Mac Studio, base re
 - [x] 2026-12-27 · Junaid (Codex) · FineWeb-Edu `sample-10BT` yielded 12,000,169 training tokens in 14,625 documents, plus 2,000 validation and 2,000 held-out documents. No whole-document matches across splits after case and whitespace normalization.
 - [x] 2026-12-27 · Junaid (Codex) · Built `u75_30M` (29,296 blocks), `u{50,75,90,100}_5M` (4,882 each), `val_ur` and `val_en` (500 each) with mixture seed 1234. Some raw documents exceeded the tokenizer context window. Verified all 49,824 packed blocks contain exactly 1,024 tokens. The cleaned Urdu pool contains 221,999,635 tokens including document separators.
 - [x] 2026-12-27 · Junaid (Codex) · Two real-data checks failed on successive runs. No Robots reused one prompt ID for different conversations and 14 retained conversations had consecutive assistant replies. Added the original source row number to No Robots IDs and filtered malformed turns before deduplication. Rebuilt SFT offline from cached sources. One valid conversation previously excluded as a duplicate replaced a malformed conversation with the same opening prompt.
-- [x] 2026-12-27 · Junaid (Codex) · SFT seed 417 yielded 62,636 conversations (58.35% Urdu), above the planned 40–60k pool. The split has 59,505 training and 3,131 validation examples with no repeated normalized first user messages. The Stage 3 training budget remains 15,000 examples.
+- [x] 2026-12-27 · Junaid (Codex) · SFT seed 417 yielded 62,636 conversations (58.35% Urdu), above the planned 40–60k pool. The split has 59,505 training and 3,131 validation examples with no repeated normalized first user messages. The original Stage 3 target was 15,000 examples per arm. See the recovery record below for actual counts.
 - [x] 2026-12-27 · Junaid (Codex) · All 11 real Stage 1 tests and 116 separate offline tests passed. Verified input hashes, the frozen prompt snapshot and `stage1.ok`.
 
 ## Pending: needs the Mac
@@ -60,9 +66,9 @@ Completed 2026-12-27, 21:16–21:34 PKT · Junaid (Codex) · Mac Studio, base re
   6. MLX API details that may need adjusting to the installed version: `mlx_lm.load`, `optim.join_schedules` / `cosine_decay`, `optim.clip_grad_norm`, `model.save_weights` / `load_weights`, restoring `opt.state` from a checkpoint.
   Until all of this passes, run stage 2 with `--engine torch`.
 
-## To do
+## Experiment log and remaining work
 
-### Hugging Face setup (can be done now, before training; README "Hugging Face Hub")
+### Hugging Face access and publication
 - [ ] Decide the Hub namespace: one member's username, or an organization both members join. Record it here: `<user>` = ______
 - [ ] Create a **write** access token (Settings → Access Tokens)
 - [x] 2026-12-27 · Junaid (Codex) · Verified project-local Hugging Face login and read 1,012 aligned English and Urdu FLORES+ devtest pairs. Publishing credentials are deferred.
@@ -75,33 +81,46 @@ Completed 2026-12-27, 21:16–21:34 PKT · Junaid (Codex) · Mac Studio, base re
 - [x] 2026-12-27 · Junaid (Codex) · Stopped the standard `cpt-u75-30M` run intentionally at 22:38 PKT after 12 of 229 steps (started 22:09). Preserved the original inputs and logs. No partial weights were reused. All five runs must fit in the original nine-hour window.
 - [x] 2026-12-27 · Junaid (Codex) · Before the main CPT run, Qwen2.5-0.5B measured validation loss 2.6462 (PPL 14.10) on Urdu and 2.7324 (PPL 15.37) on English, 100 × 1,024 tokens per language. These are validation baselines only.
 - [x] 2026-12-27 · Junaid (Codex) · The original first step took 138.10 s (949 tokens/s) while the callback reported 1,370. Reset the evaluation timer at train start so baseline validation no longer inflates throughput. The first balanced step took 138.34 s and logged 946.6 tokens/s. The offline suite passed 122 tests, covering both budgets for RQ1 and RQ2 and blocking Hub publication with a mismatched budget.
-- [x] 2026-12-27 · Junaid (Codex) · Prepared `work/balanced` with the same frozen prompts, source splits, validation sets and seed 1234. All 11 Stage 1 checks passed. The main mixture contains 14,648 blocks (14,999,552 tokens). Each RQ1 mixture contains 2,441 blocks (2,499,584 tokens). Use `--root work/balanced --budget balanced` for subsequent stages.
-- [ ] 2026-12-27 · Junaid (Codex) · Started `cpt-u75-15M` at 22:39:58 PKT. Queued `abl-u50`, `abl-u75`, `abl-u90` and `abl-u100` sequentially with a common cutoff of 07:09 PKT on 2026-12-28. Each starts from the same base Qwen revision as calibration. PyTorch MPS, full FP32 AdamW, seed 42, 128 main or 64 comparison accumulation steps. Local launcher `work/stage2_balanced.py` overrides `per_device_batch_size=1 gradient_checkpointing=false logging_steps=1` and `save_steps=25` (main) or `save_steps=20` (comparisons). Preserve these overrides on resume. Exports and final validation pending.
-- [ ] RQ1 plot and table
+- [x] 2026-12-27 · Junaid (Codex) · Prepared `work/balanced` with the same frozen prompts, source splits, validation sets and seed 1234. All 11 Stage 1 checks passed. The main mixture contains 14,648 blocks (14,999,552 tokens). Each RQ1 mixture contains 2,441 blocks (2,499,584 tokens). Stage 2 used `--root work/balanced --budget balanced`. The Stage 3 recovery root below links to those data and CPT exports.
+- [x] 2026-12-27 · Junaid (Codex) · Started `cpt-u75-15M` at 22:39:58 PKT. Queued `abl-u50`, `abl-u75`, `abl-u90` and `abl-u100` sequentially with a common cutoff of 07:09 PKT on 2026-12-28. Each starts from the same base Qwen revision as calibration. PyTorch MPS, full FP32 AdamW, seed 42, 128 main or 64 comparison accumulation steps. Local launcher `work/stage2_balanced.py` overrides `per_device_batch_size=1 gradient_checkpointing=false logging_steps=1` and `save_steps=25` (main) or `save_steps=20` (comparisons). Preserve these overrides on resume. Verified all five exports by 06:17 PKT on 2026-12-28. Main validation perplexity changed from 14.10 to 7.27 on Urdu and from 15.37 to 15.43 on English.
+- [x] 2026-12-28 · Junaid (Codex) · Generated `work/balanced/figures/rq1_curves.png` and `rq1_table.md`. Final Urdu / English validation perplexities at 2.5M tokens were 10.61 / 15.38 (50% Urdu), 10.19 / 15.44 (75%), 10.12 / 15.57 (90%) and 10.09 / 15.79 (100%).
 
-### Stage 3: SFT (`python3.12 run.py stage3 --root work/balanced --budget balanced`)
-- [ ] `sft-on-cpt`
-- [ ] `sft-on-base` (RQ2 control, identical settings)
-- [ ] SFT loss curves
+### Stage 3: SFT (matched Mac runs)
+- [x] 2026-12-27 · Junaid (Codex) · Tested optional assistant-only logits on top of `7b5db04`. Tiny Qwen loss and gradient comparisons passed at batch sizes 1 and 2. After resolving a CPU/MPS mismatch in the test harness with the trainer's CPU setting, training and both validation losses agreed within 0.00001 on the tiny fixture. All 124 offline tests passed.
+- [x] 2026-12-28 · Junaid (Codex) · The 192-conversation benchmark measured 1,116 tokens/s over three updates. The initial estimate in `work/balanced/stage3_estimate.json` selected 10,517 examples for a 165-step schedule. The CPT arm exhausted MPS memory during update 83 at 06:54 PKT. The base arm had not started.
+- [x] 2026-12-28 · Junaid (Codex) · Started recovery at 08:13 PKT under `work/sft6400` with a 10:00 PKT deadline. Copied checkpoint 75 and kept its optimizer and schedule. Both arms use the first 100 updates of the same seed-42 length-grouped order (6,400 conversations), batch 1, accumulation 64, assistant-only logits, logging every step and saving every 25. Enabled non-reentrant activation checkpointing for updates 76–100 and cleared the MPS cache at update boundaries during recovery and the base run. The config's 10,517 is the original pool size. Both trainer states confirm step 100 of 165. Each local `training_window.json` records the actual budget.
+- [x] 2026-12-28 · Junaid (Codex) · `sft-on-cpt` verified at 08:30 PKT. Steps 76–82 reproduced the interrupted run’s logged loss, gradient norm and learning rate. Reached 100 updates and exported the model. On 200 validation examples per language, assistant-token perplexity improved from 11.17 to 5.23 (Urdu) and 16.74 to 8.20 (English).
+- [x] 2026-12-28 · Junaid (Codex) · `sft-on-base` trained from Qwen2.5-0.5B from 08:30 to 09:19 PKT. Validation perplexity improved from 17.08 to 6.50 (Urdu) and 16.48 to 8.19 (English). Compared with this control, the CPT arm had 19.6% lower Urdu perplexity and 0.09% higher English perplexity. These are validation results only.
+- [x] 2026-12-28 · Junaid (Codex) · Replayed the sampler and matched the original checkpoint’s padded token count, the 25 resumed batch hashes and all 100 control batch hashes. Both runs used 3,839 Urdu and 2,561 English conversations (2,895,240 tokens before padding). All 100 learning rates matched and all logged losses and gradient norms were finite. Both comparisons passed input checks. Reloaded both exports offline and checked for finite logits on Urdu and English prompts. All 383 memory samples showed normal pressure.
+- [x] 2026-12-28 · Junaid (Codex) · Generated and checked `work/sft6400/figures/sft_curves.png`. Use the recovery root for the evaluation and deliverables below. It depends on the original balanced data and CPT exports.
 
-### Stage 4: evaluation (`python3.12 run.py stage4 --root work/balanced --budget balanced`)
-- [ ] Perplexity: Base, Instruct, CPT, both SFT models, ablations
-- [ ] Generations (chat and few-shot) and automatic metrics
-- [ ] Record the served model, token usage, truncations and cumulative spending for the full evaluation. Include the pilot in the USD 15 budget.
-- [ ] LLM judge: pointwise and pairwise
-- [ ] Judge spot check (15 items) and agreement rate
-- [ ] Aggregate tables and figures (`work/balanced/results/report_tables.md`)
-- [ ] RQ2 significance test
+### Stage 4: evaluation (`python3.12 run.py stage4 --root work/sft6400 --budget balanced`)
+- [x] 2026-12-28 · Junaid (Codex) · Ran the automated Stage 4 checks from 09:22 to 09:55 PKT on the M1 Max with the matched exports, balanced CPT checkpoints and 60 frozen prompts. Ran generation first to overlap local perplexity with judge processing. The shared ledger showed USD 0.028807 spent and no pending reservations at launch.
+- [x] 2026-12-28 · Junaid (Codex) · Verified all 27 perplexity and bits-per-byte measurements. Each of nine models scored the same 191,507 Urdu test tokens (37 documents), 199,368 FineWeb held-out tokens (246 documents) and 184,924 WikiText-103 test tokens (37 articles), using 1,024-token windows and stride 512. The 200k cap selects a prefix of complete documents. No normalized whole-document overlap between FineWeb held-out and train or validation.
+- [x] 2026-12-28 · Junaid (Codex) · RQ1 at 2.5M tokens per ratio. Urdu test perplexity fell from 9.14 at 50% Urdu to 8.70 at 75%. Going to 100% improved it only to 8.61 while FineWeb rose from 13.55 to 13.81 and WikiText from 12.22 to 12.43. Retain 75% Urdu as the compromise. The separate 15M main run reached 6.29 Urdu, 13.58 FineWeb and 12.24 WikiText.
+- [x] 2026-12-28 · Junaid (Codex) · All 300 answers matched their frozen prompts and references. Generated 60 answers per model with greedy decoding, batch 8, repetition penalty 1.1 and a 512-token limit. Both SFT models reached that limit on 26 answers. For CPT → SFT, all 26 were Urdu, including 18 detected loops. Language matching alone overstates answer quality.
+- [x] 2026-12-28 · Junaid (Codex) · GPT-6.2 Sol via Batch, medium effort, 2,048-token cap. All 300 ratings and 240 comparisons finished normally. Pointwise used 198,979 input and 29,415 output tokens (0 reported reasoning). Pairwise used 162,156 input and 16,458 output (781 reasoning). Peak completion was 150 tokens. The full batches cost USD 0.590500 at the recorded rates. Ledger total USD 0.619307 including prior checks, no pending holds.
+- [x] 2026-12-28 · Junaid (Codex) · Both orders were valid for each of 60 prompts per comparison. CPT → SFT scored 44.2% against direct SFT (18 consistent wins, 26 losses, 9 ties, 7 order changes) and 41.3% against Instruct (21 wins, 31 losses, 4 ties, 4 order changes). A tie counts as half a win. Both intervals include 50%.
+- [x] 2026-12-28 · Junaid (Codex) · [Independent Evaluation](RESULTS.md#independent-evaluation) from 10:57 to 10:59 PKT. GPT-6.3 Astra (High) independently scored the same 15 responses, then compared its ratings with GPT-6.2 Sol. It agreed with 14 decisions (93.3%), partly agreed on `sum-ur-09` and disagreed with none. Of 60 criterion scores, 46 matched exactly and 55 were within one point. Saved the comparison in `work/sft6400/review-astra/summary.md`. This measures agreement between two AI reviewers. The original scores and blank human worksheet are unchanged.
+- [ ] Human review and agreement rate on the 15-item worksheet in `work/sft6400/results/judge/spot_check.md`. Keep the reviewer’s decisions independent of the Independent Evaluation.
+- [x] 2026-12-28 · Junaid (Codex) · Generated `work/sft6400/results/report_tables.md` and `summary.json`, inspected both charts and annotated ten cases in `failure_analysis.md`. Recorded Hub revisions, prompt digest and scoring counts in `evaluation_inputs.json`. The experiment ran on `7b5db04` with the local Stage 3 changes described above. Local artifacts include restricted evaluation material and stay outside Git.
+- [x] 2026-12-28 · Junaid (Codex) · RQ2 over 60 matched prompts. CPT → SFT scored 5.20/10 vs 4.96 for direct SFT. The unrounded paired difference was +0.233 (95% bootstrap CI −0.033 to +0.521, bootstrap p = 0.094, Wilcoxon p = 0.155). No clear difference in answer quality. Urdu test perplexity improved by 25.2% (8.95 to 6.70), with increases of 0.32% on FineWeb and 1.95% on WikiText. These results use a single seed and 6,400 conversations per arm.
+
+### Separate Urdu pilot after Stage 4
+- [x] 2026-12-28 · Junaid (Codex) · Started at 10:38 PKT in `work/urdu-pilot` on the same local revision. Copied and verified CPT → SFT checkpoint 75, reset the optimizer and shuffled examples without grouping by length. One PyTorch pass over 1,347 Urdu and 429 English conversations, including synthetic and original training examples. Data seed 41728, trainer seed 42, batch 1, accumulation 16, learning rate 0.000015 and a 768-token limit. Kept this additional training separate from the matched RQ2 runs.
+- [x] 2026-12-28 · Junaid (Codex) · Exported at 10:47 PKT after 111 updates over 391,252 tokens. All logged losses and gradient norms were finite. On 96 validation examples per language, assistant perplexity worsened from 6.18 to 7.29 in Urdu and 7.21 to 7.45 in English.
+- [x] 2026-12-28 · Junaid (Codex) · Completed local checks at 10:49 PKT. On 40 new Urdu questions with a 160-token cap, blinded AI scoring with a second review gave the pilot 5 passes, checkpoint 75 and the original final model 0 each. English passes were 5, 3 and 4 out of 8 respectively. No human scores or paid judging. The pilot missed all eight factual questions. On the original 60 prompts at 512 tokens, Urdu cutoffs were 2/30, 1/30 and 26/30 respectively. Translation into English fell from 21.76 chrF++ at step 75 to 17.67. Kept the pilot experimental and the Stage 4 results unchanged.
 
 ### Deliverables
-- [ ] Upload the CPT model after Stage 2: `python3.12 run.py publish --root work/balanced --budget balanced --hf-user <user>` (private)
+- [ ] Upload the CPT model after Stage 2: `python3.12 run.py publish --root work/sft6400 --budget balanced --hf-user <user>` (private)
 - [ ] Upload both SFT models after Stage 3 (same command; already-uploaded models are updated)
 - [ ] Re-run `publish` after Stage 4 so the model cards include the evaluation results
 - [ ] Review the three model cards; at submission make the repos public (`publish --public`) and put the links in the README and report
-- [ ] Gradio demo (`python3.12 run.py demo --root work/balanced`); optional HF Space
-- [ ] Failure-case analysis (forgetting, repetition, omissions, script errors)
+- [ ] Gradio demo (`python3.12 run.py demo --root work/sft6400`); optional HF Space
+- [x] 2026-12-28 · Junaid (Codex) · Recorded [ten failure cases](RESULTS.md#failure-analysis) and the limits of the script check.
 - [ ] Report, 4–6 pages (data, method, results, RQ1, RQ2, failures, limitations; state the budgets and the training engine used)
-- [ ] README results table and HF links
+- [x] 2026-12-28 · Junaid (Codex) · Added README results, charts, checksums and publication instructions.
+- [ ] Add verified Hugging Face links after release.
 - [ ] Final reproducibility check and submission
 
 ## Notes

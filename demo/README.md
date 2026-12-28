@@ -10,7 +10,15 @@ pinned: false
 
 # Bilingual Urdu–English chat demo
 
-Local: `python run.py demo`, or `python demo/app.py --model work/runs/sft-on-cpt/final` (`--share` gives a temporary public link).
+From the repository root, use `python3.12 run.py demo` for a standard run. For the completed Mac experiment with the local exports present, use
+
+```bash
+python3.12 run.py demo --root work/sft6400 --budget balanced
+```
+
+This loads the CPT → SFT export. Use `--model work/sft6400/runs/sft-on-base/final` for the direct SFT control. Gradio binds to all network interfaces. Use a trusted network and leave `--share` off unless you intend to create a public link.
+
+Both models may repeat themselves, invent facts or mistranslate text. On the 60-prompt evaluation, the CPT → SFT model reached the generation limit on 26 of 30 Urdu answers. Verify answers independently. Hub publication is pending.
 
 Deploy as a Space:
 1. Create a Gradio Space and upload `demo/app.py`, `demo/requirements.txt`, this `README.md`

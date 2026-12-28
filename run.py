@@ -27,6 +27,7 @@ import argparse
 import json
 import os
 import platform
+import shlex
 import shutil
 import subprocess
 import sys
@@ -419,10 +420,12 @@ class Pipeline:
                  "cpt", "--rq2", "sft-on-cpt", "sft-on-base", "--rq1-base", "base",
                  *(["--rq1-models", *rq1] if rq1 else []))
         print(f"\nResults: {self.p(R, 'report_tables.md')}   figures: {self.p(R, 'figs')}, {self.figs}")
+        options = ["--root", self.root, "--budget", self.budget_name]
+        flags = subprocess.list2cmdline(options) if IS_WIN else shlex.join(options)
         print("Next (manual):\n"
-              f"  1. Fill in {self.p(R, 'judge', 'spot_check.md')} and annotate {self.p(R, 'failure_candidates.md')}\n"
-              "  2. Hub upload (refreshes the model cards with these results): python run.py publish --hf-user <name>\n"
-              "  3. Demo: python run.py demo")
+              f"  1. Review a copy of {self.p(R, 'judge', 'spot_check.md')} and annotate {self.p(R, 'failure_candidates.md')}\n"
+              f"  2. Preview Hub upload: python run.py publish {flags} --hf-user YOUR_NAMESPACE --dry-run\n"
+              f"  3. Demo: python run.py demo {flags}")
 
     def judge(self, gens):
         provider = self.a.judge_backend

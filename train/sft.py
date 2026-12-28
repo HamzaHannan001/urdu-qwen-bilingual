@@ -81,8 +81,9 @@ def load_split(path, tok, max_len, num_proc):
 
 
 class PadCollator:
-    def __init__(self, pad_id, multiple=8):
+    def __init__(self, pad_id, multiple=8, *, assistant_logits_only: bool = False):
         self.pad_id, self.multiple = pad_id, multiple
+        self.assistant_logits_only = assistant_logits_only
 
     def __call__(self, features):
         n = max(len(f["input_ids"]) for f in features)
@@ -95,7 +96,15 @@ class PadCollator:
             ids[i, :k] = torch.tensor(f["input_ids"])
             labels[i, :k] = torch.tensor(f["labels"])
             mask[i, :k] = 1
-        return {"input_ids": ids, "labels": labels, "attention_mask": mask}
+        batch = {"input_ids": ids, "labels": labels, "attention_mask": mask}
+        if self.assistant_logits_only:
+            # Qwen predicts target t from hidden state t-1. Keep the full context,
+            # but project only positions that predict a supervised token in any row.
+            targets = labels[:, 1:].ne(-100).any(dim=0).nonzero(as_tuple=True)[0] + 1
+            # The model shifts labels left and ignores the final prediction.
+            batch["labels"] = torch.cat((labels.new_full((len(features), 1), -100), labels[:, targets]), dim=1)
+            batch["logits_to_keep"] = torch.cat((targets - 1, targets.new_tensor([n - 1])))
+        return batch
 
 
 def length_grouping_kwargs():
@@ -212,7 +221,8 @@ def main():
     keep = ["input_ids", "labels", "length"]
     trainer = Trainer(model=model, args=args, train_dataset=train.select_columns(keep),
                       eval_dataset={k: v.select_columns(keep) for k, v in evals.items()} or None,
-                      data_collator=PadCollator(tok.convert_tokens_to_ids("<|endoftext|>")),
+                      data_collator=PadCollator(tok.convert_tokens_to_ids("<|endoftext|>"),
+                                                assistant_logits_only=cfg.get("assistant_logits_only", False)),
                       processing_class=tok,
                       callbacks=[Throughput(round(examples_per_step * mean_len))])  # approx. tokens/step
     cbs = trainer.callback_handler.callbacks

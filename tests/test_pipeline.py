@@ -45,6 +45,18 @@ def test_stage4_uses_local_provider_without_passing_secrets_to_commands(pipeline
     assert "OPENAI_API_KEY" not in run.os.environ
 
 
+def test_stage4_next_commands_keep_experiment_root_and_budget(pipeline, tmp_path, capsys):
+    pipeline.a.root = str(tmp_path / "matched runs")
+    pipeline.a.budget = "balanced"
+    pipeline.a.dry_run = True
+    run.Pipeline(pipeline.a).stage4()
+    instructions = capsys.readouterr().out.split("Next (manual):")[-1]
+    root = f'"{pipeline.a.root}"' if run.IS_WIN else f"'{pipeline.a.root}'"
+    for command in ("publish", "demo"):
+        assert f"python run.py {command} --root {root} --budget balanced" in instructions
+    assert "--hf-user YOUR_NAMESPACE --dry-run" in instructions
+
+
 def test_stage4_without_credentials_skips_scoring(pipeline, capsys):
     pipeline.run = Mock()
     assert not pipeline.judge("generations")
