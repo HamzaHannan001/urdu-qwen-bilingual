@@ -7,7 +7,18 @@ Update this file whenever a task starts or finishes: tick it, move it, and add t
 
 ## Current status
 
-Stages 1–4 are complete on the balanced Mac run, including the [Independent Evaluation](RESULTS.md#independent-evaluation). See [results and limitations](RESULTS.md) for the matched comparisons and pilot. The [Urdu follow-up](URDU_FOLLOWUP.md) keeps step 125 as the bilingual reference for further experiments. The 5,000-example export improved Urdu reading and arithmetic but lost English passes. The [checkpoint 125 benchmark](CHECKPOINT_125.md) and local Gradio demo are complete. Remaining work includes the planned manual worksheet, Hub release, course report and final submission checks.
+Stages 1–4 are complete on the balanced Mac run, including the [Independent Evaluation](RESULTS.md#independent-evaluation). See [results and limitations](RESULTS.md) for the matched comparisons and pilot. The [Urdu follow-up](URDU_FOLLOWUP.md) keeps step 125 as the bilingual reference for further experiments. The 5,000-example export improved Urdu reading and arithmetic but lost English passes. The [checkpoint 125 benchmark](CHECKPOINT_125.md) and local Gradio demo are complete. The [three-model comparison](BILINGUAL_BALANCE.md) opens with step 150. The course still needs hosted weights, the final report and submission checks. The team also planned a manual review worksheet.
+
+## Live demo comparison
+
+- [x] 2026-12-28 · Junaid (Codex) · Verified the three-tab demo through a temporary public HTTPS tunnel. All three tabs returned the expected saved responses with separate histories and settings. All 148 offline tests passed. The address is temporary and hosted weights remain pending.
+- [x] 2026-12-28 · Junaid (Codex) · Started from the main CPT export at revision `bd721c4` with 3,000 examples per language. Finished 300 updates at 15:26 PKT. Step 150 led on development but passed only 1/32 Urdu and 17/32 English questions on confirmation. Step 225 led the earlier Urdu dialogue test with 16/24. See [selection and limitations](BILINGUAL_BALANCE.md).
+
+- [x] 2026-12-28 · Junaid (Codex) · Started at 15:35 PKT. Switched the [private demo](../demo/README.md#three-model-demo) to steps 150 and 225 from the 6,000-example run and the original step 125, with 150 opening first. Verified all three weight hashes, live responses against saved generations, chat isolation and separate sliders over Tailscale. Eight focused tests passed. Short numeric replies sometimes appeared blank in the browser.
+
+- [x] 2026-12-28 · Junaid (Codex) · Reproduced the conversation copy failure on private HTTP at 14:27 PKT. Verified exact Urdu copy and paste from each model tab over private HTTP and localhost, plus manual selection when clipboard writes are blocked. The single and dual model tests verify browser-only copy actions. All 143 offline tests passed.
+
+- [x] 2026-12-28 · Junaid (Codex) · Started at 14:19 PKT on `927ba12`. Verified the [two-model demo](../demo/README.md#compare-two-models) at 14:22 PKT. Checkpoint 125 opens first. Both models stay loaded and have separate chats and controls. Verified the Urdu follow-up, history isolation and independent settings in a browser over the private route. All 143 offline tests passed. No training or model uploads.
 
 ## Multi-turn pilot from checkpoint 125
 

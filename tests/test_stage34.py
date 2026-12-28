@@ -197,5 +197,65 @@ def test_demo_builds_and_streams(work):
     model, tok = app.load(os.path.join(work, "runs/tiny-sft-cpt/final"))
     demo = app.build_demo(model, tok)
     assert demo is not None
+    assert_copy_bindings(app, demo, 1)
     chunks = list(app.make_chat_fn(model, tok)("پاکستان  کا دارالحکومت؟", [], 0.0, 8))
     assert chunks and isinstance(chunks[-1], str)
+
+
+@pytest.mark.parametrize("count", [2, 3])
+def test_demo_comparison_separates_chats_and_controls(monkeypatch, count):
+    from demo import app
+
+    bindings = []
+
+    def fake_chat(model, tokenizer, lock):
+        bindings.append((model, tokenizer, lock))
+
+        def reply(message, history, temperature, max_new_tokens):
+            yield model
+
+        return reply
+
+    monkeypatch.setattr(app, "make_chat_fn", fake_chat)
+    models = [("Bilingual", "150", "tok1"), ("Conversation", "225", "tok2"), ("Original", "125", "tok3")][:count]
+    demo = app.build_demo("150", "tok1", primary_label="Bilingual", comparisons=models[1:])
+    assert [(m, t) for m, t, _ in bindings] == [(m, t) for _, m, t in models]
+    assert all(lock is bindings[0][2] for _, _, lock in bindings)
+    components = demo.config["components"]
+    assert [c["props"]["label"] for c in components if c["type"] == "tabitem"] == [name for name, _, _ in models]
+    assert next(c["props"]["selected"] for c in components if c["type"] == "tabs") == "chat"
+    assert len({c["id"] for c in components if c["type"] == "chatbot"}) == count
+    assert len({c["id"] for c in components if c["type"] == "slider"}) == 2 * count
+    assert set(["chat", "compare", "compare_2"][:count]) <= {d["api_name"] for d in demo.config["dependencies"]}
+    assert_copy_bindings(app, demo, count)
+
+
+@pytest.mark.parametrize("labels", [["Only one"], ["", "Third"], ["First", "Third"], ["Second", " second "]])
+def test_demo_rejects_ambiguous_labels_before_loading(monkeypatch, labels):
+    from demo import app
+
+    argv = ["app.py", "--primary-label", "First", "--compare-model", "two", "--compare-model", "three"]
+    for label in labels:
+        argv.extend(["--compare-label", label])
+    monkeypatch.setattr(app.sys, "argv", argv)
+    monkeypatch.setattr(app, "load", lambda path: pytest.fail(f"loaded {path}"))
+    with pytest.raises(SystemExit) as exc:
+        app.main()
+    assert exc.value.code == 2
+
+
+def assert_copy_bindings(app, demo, count):
+    import inspect
+
+    if "buttons" not in inspect.signature(app.gr.Chatbot).parameters:
+        return  # Gradio 5 lacks custom toolbar actions.
+    config = demo.config
+    actions = [d for d in config["dependencies"] if d.get("js") == app.COPY_CHAT_JS]
+    assert len(actions) == count
+    for chat in [c for c in config["components"] if c["type"] == "chatbot"]:
+        buttons = chat["props"]["buttons"]
+        assert "copy" in buttons and "copy_all" not in buttons
+        button, = [b for b in buttons if isinstance(b, dict) and b["value"] == "Copy conversation"]
+        action, = [d for d in actions if tuple(d["targets"][0]) == (button["id"], "click")]
+        assert action["inputs"] == [chat["id"]]
+        assert not action["backend_fn"] and not action["queue"]
