@@ -132,6 +132,14 @@ We froze 48 new questions before assembling this mix. Three blinded model review
 
 The pilot passed three reading questions, one calculation and one selection task. It missed all eight factual questions and all translation and summary tasks. On the original prompts, Urdu-to-English chrF++ fell from 21.76 at step 75 to 17.67. We kept the original exports. The small sample and multiple simultaneous changes prevent attributing the difference to any one change.
 
+## Completing SFT and testing a new Urdu mix
+
+Finishing the CPT arm's 10,517-conversation schedule reduced cutoffs from 26 to 10 on the original 30 Urdu prompts. Of five raw checkpoints, step 125 passed 21/72 new questions, two more than step 75. Both passed just 3/36 in Urdu.
+
+On a second, fresh test, another 5,000 conversations improved reading and arithmetic. Urdu passes rose from 3/48 to 8/48 while English passes fell from 12/24 to 9/24. Both models missed all eight English-to-Urdu translations. We retained the original step 125 as an experimental reference and kept the matched RQ2 exports unchanged.
+
+See the [checkpoint table, data sources, translation probe and replay commands](URDU_FOLLOWUP.md). These blinded model reviews are separate from Stage 4 judging and the pending human worksheet.
+
 ## Reproduction and artifact access
 
 - The experiment used the Mac lockfile, PyTorch MPS, training seed 42, mixture seed 1234, SFT data seed 417 and prompt seed 2026. The checkout was `7b5db04` with the assistant-only projection change included in this branch. [Stage 3](../README.md#stage-3-supervised-fine-tuning-implemented) explains the recovery schedule and its limitations.

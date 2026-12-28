@@ -34,6 +34,8 @@ These are the standard budgets. For the nine-hour Stage 2 window on 2026-12-27, 
 
 The 28 December Stage 3 recovery retained the 10,517-example pool, seed 42, length grouping and 165-update cosine schedule. Both arms stopped after 100 updates of 64 conversations (6,400 per arm). The smaller sample, partial schedule and length-grouped order limit comparisons with the standard recipe. See the [recovery procedure](../README.md#stage-3-supervised-fine-tuning-implemented).
 
+**Exploratory work after Stage 4.** The [Urdu follow-up](URDU_FOLLOWUP.md) completed the 10,517-conversation schedule on the CPT arm alone. Checkpoint 125 led the selection test. A further 5,000 conversations improved Urdu reading and arithmetic on fresh questions while English passes fell. Report these results separately because the direct SFT control stopped at 6,400.
+
 | Asset (A1) | Where | Reuse in project |
 |---|---|---|
 | Cleaned Urdu corpus: 658.89 MB on disk including separators, 237,344 docs, 78.06 M words. Sources: Wikipedia, Wikisource, Urdu News 1M, CC-100 | [Drive `train_data/`](https://drive.google.com/drive/folders/1t7yA6X2kbKrWQQKJ1jt-8OS-pPrxtR2T): `train.txt`, `val.txt`, `test.txt` | **This is the CPT Urdu corpus.** It already has HTML stripped, mojibake repaired, NFC normalization, an Urdu letter-variant fold, a language filter, exact deduplication and repeated-line removal |
@@ -126,7 +128,7 @@ Processing steps:
 - **Two SFT runs, needed for RQ2. Identical data, hyper-parameters and seed:**
   1. `sft-on-cpt`: CPT checkpoint followed by SFT. This is **the final model**.
   2. `sft-on-base`: the original `Qwen2.5-0.5B` followed by SFT. This is the direct-SFT control.
-- Publish the two full SFT exports to the Hub after the namespace and model cards are approved. The follow-up Urdu pilot stays outside RQ2.
+- Publish the two full SFT exports to the Hub after the namespace and model cards are approved. Use the matched 6,400-example exports for RQ2. Keep the pilot, continuation and Urdu follow-up separate.
 
 ---
 
