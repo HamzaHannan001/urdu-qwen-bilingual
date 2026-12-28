@@ -1,6 +1,6 @@
 # Checkpoint 125 on the Stage 4 benchmark
 
-**The candidate finished 59 of 60 answers and received the highest average rubric score. Its factual accuracy remains weak.** The judge gave it 9.88/10 for using the requested language and 2.57/10 for correctness. On Urdu answers those scores were 9.77 and 1.93. In the discount problem, for example, the model returned the 100-rupee discount instead of the 400-rupee sale price.
+**The final evaluated model finished 59 of 60 answers and received the highest average rubric score. Its factual accuracy remains weak.** The judge gave it 9.88/10 for using the requested language and 2.57/10 for correctness. On Urdu answers those scores were 9.77 and 1.93. In the discount problem, for example, the model returned the 100-rupee discount instead of the 400-rupee sale price.
 
 This is the raw CPT → SFT checkpoint at update 125 of the original 165-update schedule, after 8,000 conversations. The [selection experiment](URDU_FOLLOWUP.md#selecting-a-checkpoint) used 72 separate questions. The later 5,000-example run also has a checkpoint numbered 125. It is a different model. The [matched RQ2 results](RESULTS.md#rq2--does-cpt-improve-the-chat-model) still use 6,400 conversations per arm.
 
@@ -52,4 +52,4 @@ cp -R work/formal125/results/. "$copy/"
 cmp "$copy/summary.json" work/formal125/results/summary.json
 ```
 
-For a new experiment, follow the [Mac replay instructions](REPLAY.md). Launch the [private demo](../demo/README.md) with the original checkpoint path. The default publication command still targets the matched exports. Never upload a raw trainer directory containing optimizer state.
+For a new experiment, follow the [Mac replay instructions](REPLAY.md). Launch the [local demo](../demo/README.md#three-model-demo) with the original checkpoint or the [public BF16 export](https://huggingface.co/junaidalam1177/qwen2.5-0.5b-urdu-chat-125). The default publication command still targets the matched exports. Never upload a raw trainer directory containing optimizer state.

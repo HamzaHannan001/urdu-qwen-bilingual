@@ -16,7 +16,7 @@ The 28 December 2026 experiment used 15M tokens for continual pre-training (CPT)
 
 CPT improved Urdu text prediction. The difference in answer scores was inconclusive across 60 prompts. The CPT → SFT model hit the output limit on 26 of 30 Urdu responses. Treat these checkpoints as research models.
 
-**[Checkpoint 125 benchmark](docs/CHECKPOINT_125.md).** On the same 60 prompts, step 125 scored 5.81/10, Instruct 5.32 and base 4.92. Only one step-125 answer hit the limit. Its Urdu correctness remained low at 1.93/10. This candidate is separate from the matched comparison. [Launch a local demo](demo/README.md) or [replay the experiments](docs/REPLAY.md).
+**[Checkpoint 125 benchmark](docs/CHECKPOINT_125.md).** On the same 60 prompts, step 125 scored 5.81/10, Instruct 5.32 and base 4.92. Only one step-125 answer hit the limit. Its Urdu correctness remained low at 1.93/10. Checkpoint 125 is the final evaluated model. The controlled comparison uses step 100 for both arms. [Launch a local demo](demo/README.md) or [replay the experiments](docs/REPLAY.md).
 
 **[Urdu follow-up](docs/URDU_FOLLOWUP.md).** After completing the 10,517-conversation schedule on the CPT arm, we compared five checkpoints. Step 125 led by two English answers. Training it on another 5,000 examples raised Urdu passes from 3 to 8 out of 48 and reduced English passes from 12 to 9 out of 24. Both models missed all eight fresh translations into Urdu. The matched results above are unchanged.
 
@@ -106,13 +106,13 @@ To repeat the measured Mac runs, use `--replay-mac` with `--budget balanced` for
 
 ## Hugging Face Hub (model weights deliverable)
 
-The three demo checkpoints are hosted privately under `junaidalam1177`. Opening the links and downloading the weights requires access to those repositories. The [six-page report](docs/report/Qwen-Bilingual-Technical-Report.pdf) links to the same models on page 6.
+All three models are public and downloadable without a login. Checkpoint 125 is the final evaluated model. The demo opens with 150 and includes 225 for conversation experiments. Neither experimental variant took the formal 60-prompt benchmark. The [six-page report](docs/report/Qwen-Bilingual-Technical-Report.pdf) links to the same models on page 6.
 
 | Demo tab | Hugging Face repository | Verified revision |
 |---|---|---|
-| Bilingual (default) | [qwen2.5-0.5b-urdu-bilingual-150](https://huggingface.co/junaidalam1177/qwen2.5-0.5b-urdu-bilingual-150) | `1cd17d3b` |
-| Conversation | [qwen2.5-0.5b-urdu-conversation-225](https://huggingface.co/junaidalam1177/qwen2.5-0.5b-urdu-conversation-225) | `5b3cd33f` |
-| Original reference | [qwen2.5-0.5b-urdu-chat-125](https://huggingface.co/junaidalam1177/qwen2.5-0.5b-urdu-chat-125) | `dceb8dd5` |
+| Bilingual (default) | [qwen2.5-0.5b-urdu-bilingual-150](https://huggingface.co/junaidalam1177/qwen2.5-0.5b-urdu-bilingual-150) | `24311974` |
+| Conversation | [qwen2.5-0.5b-urdu-conversation-225](https://huggingface.co/junaidalam1177/qwen2.5-0.5b-urdu-conversation-225) | `40d4e381` |
+| Final evaluated model | [qwen2.5-0.5b-urdu-chat-125](https://huggingface.co/junaidalam1177/qwen2.5-0.5b-urdu-chat-125) | `fca0dd1c` |
 
 Each repository includes standalone BF16 weights, a tokenizer, a chat template and a model card. We checked the uploaded files and reloaded each model for Urdu and English generation. The reported scores refer to the source checkpoints. Rounding to BF16 can change individual replies. See the [three-tab launch instructions](demo/README.md#three-model-demo).
 

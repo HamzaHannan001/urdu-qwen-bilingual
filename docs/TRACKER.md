@@ -7,7 +7,7 @@ Update this file whenever a task starts or finishes: tick it, move it, and add t
 
 ## Current status
 
-Stages 1–4 are complete on the balanced Mac run, including the [Independent Evaluation](RESULTS.md#independent-evaluation). See [results and limitations](RESULTS.md) for the matched comparisons and pilot. The [Urdu follow-up](URDU_FOLLOWUP.md) keeps step 125 as the bilingual reference for further experiments. The 5,000-example export improved Urdu reading and arithmetic but lost English passes. The [checkpoint 125 benchmark](CHECKPOINT_125.md) and local Gradio demo are complete. The [three-model comparison](BILINGUAL_BALANCE.md) opens with step 150. The [six-page report](report/Qwen-Bilingual-Technical-Report.pdf) links to the [private demo weights](../README.md#hugging-face-hub-model-weights-deliverable). Instructor access and final submission checks remain. The team also planned a manual review worksheet.
+Stages 1–4 are complete on the balanced Mac run, including the [Independent Evaluation](RESULTS.md#independent-evaluation). See [results and limitations](RESULTS.md) for the matched comparisons and pilot. The [Urdu follow-up](URDU_FOLLOWUP.md) keeps step 125 as the bilingual reference for further experiments. The 5,000-example export improved Urdu reading and arithmetic but lost English passes. The [checkpoint 125 benchmark](CHECKPOINT_125.md) and local Gradio demo are complete. The [three-model comparison](BILINGUAL_BALANCE.md) opens with step 150. The [six-page report](report/Qwen-Bilingual-Technical-Report.pdf) links to the [public demo weights](../README.md#hugging-face-hub-model-weights-deliverable). Checkpoint 125 is the final evaluated model. Steps 150 and 225 are experimental demo variants. Final submission checks remain. The team also planned a manual review worksheet.
 
 ## Live demo comparison
 
@@ -152,13 +152,14 @@ Completed 2026-12-27, 21:16–21:34 PKT · Junaid (Codex) · Mac Studio, base re
 ### Deliverables
 - [x] 2026-12-28 · Junaid (Codex) · Started private publication of the three demo checkpoints at 16:03 PKT. Exported standalone BF16 weights from the original FP32 checkpoints, checking all 290 tensors per model. This release is separate from the matched RQ2 runs.
 - [x] 2026-12-28 · Junaid (Codex) · Confirmed private visibility and verified all eight uploaded files per repository. Downloaded and reloaded 150 (1cd17d3b), 225 (5b3cd33f), 125 (dceb8dd5). Each returned text for both prompts. The English camera answer was correct. The Urdu tree answers were unreliable. This check confirmed the models loaded and generated text.
-- The private release covers the three demo models only. The original CPT, matched CPT → SFT and direct SFT exports remain local. The existing `run.py publish` command targets those research exports and cannot update the demo repositories.
-- [ ] Confirm how the instructor will access the model weights before submission.
+- The initial private release covered the three demo models only. The original CPT, matched CPT → SFT and direct SFT exports remain local. The existing `run.py publish` command targets those research exports and cannot update the demo repositories.
+- [x] 2026-12-28 · Junaid (Codex) · Published checkpoints 125, 150 and 225 after checking their file hashes. Verified all three public pages and matched anonymous byte-range downloads to the local BF16 weights.
 - [x] 2026-12-28 · Junaid (Codex) · Verified the [private Gradio demo](../demo/README.md) with the original checkpoint 125. A hosted Space remains optional.
 - [x] 2026-12-28 · Junaid (Codex) · Recorded [ten failure cases](RESULTS.md#failure-analysis) and the limits of the script check.
 - [x] 2026-12-28 · Junaid (Codex) · Checked the six-page report and added all three private Hugging Face links to the PDF and editable copy.
 - [x] 2026-12-28 · Junaid (Codex) · Added README results, charts, checksums and publication instructions.
 - [x] 2026-12-28 · Junaid (Codex) · Prepared the final documentation PR. Added the [PDF](report/Qwen-Bilingual-Technical-Report.pdf), [editable report](report/Qwen-Bilingual-Technical-Report.docx) and private model links. Checked both documents against the three uploaded repositories.
+- [x] 2026-12-28 · Junaid (Codex) · Clarified the final model and experimental variants, added seven references and checked the six-page PDF against the editable copy.
 - [ ] Final reproducibility check and submission
 
 ## Notes
