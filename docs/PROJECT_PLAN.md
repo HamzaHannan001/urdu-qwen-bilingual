@@ -9,7 +9,7 @@
 
 ---
 
-The [Mac replay commands](REPLAY.md) preserve the observed training windows. Use the [checkpoint 125 benchmark](CHECKPOINT_125.md) for the separate demo candidate and retain the matched exports for RQ2. The [conversation pilot](CONVERSATION_PILOT.md) evaluates short follow-ups separately.
+The [Mac replay commands](REPLAY.md) preserve the observed training windows. Use the [checkpoint 125 benchmark](CHECKPOINT_125.md) for the final evaluated model and retain the matched exports for RQ2. The [conversation pilot](CONVERSATION_PILOT.md) evaluates short follow-ups separately.
 
 ## 0. What Assignment 1 already gives us (from `submission/`)
 
@@ -211,7 +211,7 @@ urdu-qwen-bilingual/
 └── work/                   # outputs: data, runs, results, figures (not committed)
 ```
 
-The table records the original plan. The [final report](report/Qwen-Bilingual-Technical-Report.pdf) and [tracker](TRACKER.md#deliverables) document the actual release. The team hosted the three demo checkpoints privately and kept the matched research exports local.
+The table records the original plan. The [final report](report/Qwen-Bilingual-Technical-Report.pdf) and [tracker](TRACKER.md#deliverables) document the actual release. The public release includes final checkpoint 125 and experimental checkpoints 150 and 225. The matched research exports remain local.
 
 | # | Deliverable | Definition of done |
 |---|---|---|

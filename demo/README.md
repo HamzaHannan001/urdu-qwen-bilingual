@@ -10,7 +10,7 @@ pinned: false
 
 # Bilingual Urdu–English chat demo
 
-For the [evaluated step 125 candidate](../docs/CHECKPOINT_125.md), run this from the checkout with the original training artifacts present.
+For the [final evaluated model, checkpoint 125](../docs/CHECKPOINT_125.md), run this from the checkout with the original training artifacts present.
 
 ```bash
 python3.12 run.py demo --model work/sft10517/runs/sft-on-cpt/checkpoint-125
@@ -20,16 +20,15 @@ Open [the local demo](http://127.0.0.1:7860). To access the work Mac from a lapt
 
 ## Three-model demo
 
-The [comparison](../docs/BILINGUAL_BALANCE.md) opens **Bilingual Assistant · Checkpoint 150** first. Steps 150 and 225 come from the separate 6,000-example training run. Step 125 is the original reference. All three models can give incorrect or empty answers.
+The [comparison](../docs/BILINGUAL_BALANCE.md) opens **Bilingual Assistant · Checkpoint 150** first. Steps 150 and 225 come from the separate 6,000-example training run. Step 125 is the final evaluated model. Steps 150 and 225 are experimental variants. All three models can give incorrect or empty answers.
 
-With read access to the [private Hugging Face repositories](../README.md#hugging-face-hub-model-weights-deliverable), run these commands from the checkout after setup. Skip login if the project already uses an authorized account.
+After setup, run this command from the checkout to download the [public model weights](../README.md#hugging-face-hub-model-weights-deliverable) and launch all three tabs. No login is required.
 
 ```bash
-python3.12 run.py hf-login
 python3.12 run.py demo \
   --model junaidalam1177/qwen2.5-0.5b-urdu-bilingual-150 --primary-label "Bilingual Assistant · Checkpoint 150" \
   --compare-model junaidalam1177/qwen2.5-0.5b-urdu-conversation-225 --compare-label "Conversational Assistant · Checkpoint 225" \
-  --compare-model junaidalam1177/qwen2.5-0.5b-urdu-chat-125 --compare-label "Original Assistant · Checkpoint 125"
+  --compare-model junaidalam1177/qwen2.5-0.5b-urdu-chat-125 --compare-label "Final evaluated model · Checkpoint 125"
 ```
 
 To use the original local checkpoints instead, run the following command.
@@ -38,7 +37,7 @@ To use the original local checkpoints instead, run the following command.
 python3.12 run.py demo \
   --model work/balance6000/runs/balance6000/checkpoint-150 --primary-label "Bilingual Assistant · Checkpoint 150" \
   --compare-model work/balance6000/runs/balance6000/checkpoint-225 --compare-label "Conversational Assistant · Checkpoint 225" \
-  --compare-model work/sft10517/runs/sft-on-cpt/checkpoint-125 --compare-label "Original Assistant · Checkpoint 125"
+  --compare-model work/sft10517/runs/sft-on-cpt/checkpoint-125 --compare-label "Final evaluated model · Checkpoint 125"
 ```
 
 Each tab has its own chat and controls. Models stay loaded and share one generation lock. Refreshing clears chats. Repeat `--compare-model` in tab order, with one `--compare-label` per additional model or no labels for automatic titles.
