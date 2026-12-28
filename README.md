@@ -18,6 +18,8 @@ CPT improved Urdu text prediction. The difference in answer scores was inconclus
 
 **[Urdu follow-up](docs/URDU_FOLLOWUP.md).** After completing the 10,517-conversation schedule on the CPT arm, we compared five checkpoints. Step 125 led by two English answers. Training it on another 5,000 examples raised Urdu passes from 3 to 8 out of 48 and reduced English passes from 12 to 9 out of 24. Both models missed all eight fresh translations into Urdu. The matched results above and the demo defaults are unchanged.
 
+**[Conversation pilot](docs/CONVERSATION_PILOT.md).** An extra 1,500 examples raised short Urdu recall from 3/24 to 13/24 and English recall from 7/24 to 24/24. English factual answers fell from 9/10 to 5/10 and validation loss rose slightly. We kept the original step 125 for the demo.
+
 [Full results and charts](docs/RESULTS.md) · [Independent Evaluation](docs/RESULTS.md#independent-evaluation) · [Failure analysis](docs/RESULTS.md#failure-analysis) · [Artifact checksums](docs/experiment/checksums.sha256)
 
 ## Start here (new to the project)

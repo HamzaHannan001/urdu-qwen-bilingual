@@ -16,7 +16,9 @@ For the [evaluated step 125 candidate](../docs/CHECKPOINT_125.md), run this from
 python3.12 run.py demo --model work/sft10517/runs/sft-on-cpt/checkpoint-125
 ```
 
-Open [the local demo](http://127.0.0.1:7860). To access the work Mac from a laptop, run `ssh -N -L 7860:127.0.0.1:7860 YOUR_WORK_MAC` on the laptop, using your usual SSH destination. Keep the tunnel open. The page title identifies checkpoint 125. Its Urdu factual answers can be wrong even when fluent.
+Open [the local demo](http://127.0.0.1:7860). To access the work Mac from a laptop, run `ssh -N -L 7860:127.0.0.1:7860 YOUR_WORK_MAC` on the laptop, using your usual SSH destination. Keep the tunnel open. The page title identifies checkpoint 125. Its Urdu factual answers can be wrong even when fluent. The chat passes the last eight messages from the current conversation. The model can still repeat a question or lose track of earlier details.
+
+The [conversation pilot](../docs/CONVERSATION_PILOT.md) is available for separate local testing with `python3.12 run.py demo --model work/chat1500/runs/chat1500/final` when those weights are present. It missed the English retention requirement.
 
 From the repository root, use `python3.12 run.py demo` for a standard run. For the completed Mac experiment with the local exports present, use
 

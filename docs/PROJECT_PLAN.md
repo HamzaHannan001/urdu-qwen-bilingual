@@ -9,7 +9,7 @@
 
 ---
 
-The [Mac replay commands](REPLAY.md) preserve the observed training windows. Use the [checkpoint 125 benchmark](CHECKPOINT_125.md) for the separate demo candidate and retain the matched exports for RQ2.
+The [Mac replay commands](REPLAY.md) preserve the observed training windows. Use the [checkpoint 125 benchmark](CHECKPOINT_125.md) for the separate demo candidate and retain the matched exports for RQ2. The [conversation pilot](CONVERSATION_PILOT.md) evaluates short follow-ups separately.
 
 ## 0. What Assignment 1 already gives us (from `submission/`)
 

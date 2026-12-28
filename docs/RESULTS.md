@@ -142,6 +142,8 @@ Finishing the CPT arm's 10,517-conversation schedule reduced cutoffs from 26 to 
 
 On a second, fresh test, another 5,000 conversations improved reading and arithmetic. Urdu passes rose from 3/48 to 8/48 while English passes fell from 12/24 to 9/24. Both models missed all eight English-to-Urdu translations. We retained the original step 125 as an experimental reference and kept the matched RQ2 exports unchanged.
 
+A separate [conversation pilot](CONVERSATION_PILOT.md) improved short recall in both languages. English general passes stayed level, but factual accuracy fell and English validation loss increased. The original checkpoint remains the demo reference.
+
 See the [checkpoint table, data sources, translation probe and replay commands](URDU_FOLLOWUP.md). These blinded model reviews are separate from Stage 4 judging and the pending human worksheet.
 
 ## Reproduction and artifact access

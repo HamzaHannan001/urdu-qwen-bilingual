@@ -36,6 +36,10 @@ Both answer orders count, with half credit for ties. Bootstrap samples keep both
 - The three new perplexity measurements used FP16 on MPS, 1,024-token windows and stride 512. The original baseline results used matching source inputs and coverage of 191,507 Urdu, 199,368 FineWeb and 184,924 WikiText tokens. WikiText used revision `b08601e04326c79dfdd32d625aee71d232d685c3`.
 - The benchmark already informed earlier diagnostic work. This is a follow-up on the same prompts, with one model judge and a single training seed. These scores do not establish general superiority or measure the effect of CPT in isolation.
 
+## Conversation limits
+
+The 60 prompts test individual answers. A [separate multi-turn evaluation](CONVERSATION_PILOT.md) found that step 125 answered 3/24 Urdu and 7/24 English follow-ups correctly. Additional dialogue training improved both scores but missed the English retention requirement.
+
 ## Verify or repeat
 
 The [manifest](experiment/step125.sha256) identifies the local artifacts. From the project root with the original files available, verify them and regenerate tables on a copy without sending any requests.

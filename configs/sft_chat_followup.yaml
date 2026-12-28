@@ -1,0 +1,7 @@
+# Extra one-epoch conversation pilot using the original checkpoint 125 weights.
+base: sft_urdu_followup.yaml
+run_name: chat1500
+learning_rate: 5.0e-6
+save_steps: 75
+eval_steps: 100
+save_dtype: float32

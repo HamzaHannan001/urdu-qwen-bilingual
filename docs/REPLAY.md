@@ -72,3 +72,19 @@ python -m eval.aggregate --results "$R" --models step125 instruct base
 ```
 
 The candidate report omits RQ2 because these three models exclude the matched direct SFT control.
+
+## Conversation pilot
+
+The [48 synthetic conversations](../eval/dialogue_prompts.jsonl) contain six scenarios in each language with four variations per scenario. They can be replayed with a local chat checkpoint. The separate user-reported example stays private. Use the original `MODEL` and `ROOT` variables above. To repeat only the baseline, omit the second model argument.
+
+The [pilot recipe](../configs/sft_chat_followup.yaml) requires the separate 1,500 training examples and 192 validation examples. The repository does not include this private split. With those inputs available locally, start a new run from the original raw step 125 weights. The optimizer and scheduler start fresh.
+
+```bash
+python -m train.sft --config configs/sft_chat_followup.yaml --data-root work/chat1500/data \
+  --runs-root "$ROOT/conversation" --set "model_name_or_path=$MODEL"
+python -m eval.generate --mode dialogue --prompts eval/dialogue_prompts.jsonl \
+  --model "step125=$MODEL" --model "pilot=$ROOT/conversation/chat1500/final" \
+  --batch-size 8 --max-new-tokens 64 --repetition-penalty 1.1 --out "$ROOT/dialogue"
+```
+
+Each model generates its own earlier replies. The output includes the message history, with the last answer and its token count and cutoff flag at the top level. Read the [scoring rules and limitations](CONVERSATION_PILOT.md) before comparing answers. Generation alone does not reproduce the blinded review or the separate general question sets.

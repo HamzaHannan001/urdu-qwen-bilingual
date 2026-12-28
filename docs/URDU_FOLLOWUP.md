@@ -2,7 +2,7 @@
 
 **Keep checkpoint 125 as the bilingual reference for further experiments.** An extra 5,000 examples helped on short Urdu passages and arithmetic. English accuracy fell on both question sets and translation remained weak. The [matched RQ2 comparison](RESULTS.md#rq2--does-cpt-improve-the-chat-model) still uses 6,400 conversations per arm. Only the CPT → SFT arm received the extra training described here.
 
-We subsequently [evaluated step 125 against base and Instruct](CHECKPOINT_125.md) on the original benchmark. The [training recipes](REPLAY.md) now cover the matched prefix, continuation and additional Urdu run.
+We subsequently [evaluated step 125 against base and Instruct](CHECKPOINT_125.md) on the original benchmark. The [training recipes](REPLAY.md) now cover the matched prefix, continuation and additional Urdu run. The later [conversation pilot](CONVERSATION_PILOT.md) restarted from the original step 125 with 1,500 examples.
 
 ## Completing the original schedule
 

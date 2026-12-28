@@ -1,0 +1,48 @@
+{"id": "urd00", "task": "name", "expected_lang": "ur", "turns": ["میرا نام نائلہ ہے اور میرا گھر سکھر میں ہے۔", "میں نے اپنا کیا نام بتایا تھا؟"], "reference": "نائلہ"}
+{"id": "end00", "task": "name", "expected_lang": "en", "turns": ["My name is Naila and my home is in Sukkur.", "What name did I give you?"], "reference": "Naila"}
+{"id": "urd01", "task": "name", "expected_lang": "ur", "turns": ["میرا نام فرخ ہے اور میرا گھر سکھر میں ہے۔", "میں نے اپنا کیا نام بتایا تھا؟"], "reference": "فرخ"}
+{"id": "end01", "task": "name", "expected_lang": "en", "turns": ["My name is Farrukh and my home is in Sukkur.", "What name did I give you?"], "reference": "Farrukh"}
+{"id": "urd02", "task": "name", "expected_lang": "ur", "turns": ["میرا نام صہیب ہے اور میرا گھر سکھر میں ہے۔", "میں نے اپنا کیا نام بتایا تھا؟"], "reference": "صہیب"}
+{"id": "end02", "task": "name", "expected_lang": "en", "turns": ["My name is Suhaib and my home is in Sukkur.", "What name did I give you?"], "reference": "Suhaib"}
+{"id": "urd03", "task": "name", "expected_lang": "ur", "turns": ["میرا نام ندا ہے اور میرا گھر سکھر میں ہے۔", "میں نے اپنا کیا نام بتایا تھا؟"], "reference": "ندا"}
+{"id": "end03", "task": "name", "expected_lang": "en", "turns": ["My name is Nida and my home is in Sukkur.", "What name did I give you?"], "reference": "Nida"}
+{"id": "urd04", "task": "city", "expected_lang": "ur", "turns": ["مجھے فہد کہتے ہیں۔ میری رہائش خضدار میں ہے۔", "بتائیں میں کس شہر میں رہتا ہوں؟"], "reference": "خضدار"}
+{"id": "end04", "task": "city", "expected_lang": "en", "turns": ["People call me Fahad. I live in Khuzdar.", "Which city do I live in?"], "reference": "Khuzdar"}
+{"id": "urd05", "task": "city", "expected_lang": "ur", "turns": ["مجھے فہد کہتے ہیں۔ میری رہائش گجرات میں ہے۔", "بتائیں میں کس شہر میں رہتا ہوں؟"], "reference": "گجرات"}
+{"id": "end05", "task": "city", "expected_lang": "en", "turns": ["People call me Fahad. I live in Gujrat.", "Which city do I live in?"], "reference": "Gujrat"}
+{"id": "urd06", "task": "city", "expected_lang": "ur", "turns": ["مجھے فہد کہتے ہیں۔ میری رہائش ہری پور میں ہے۔", "بتائیں میں کس شہر میں رہتا ہوں؟"], "reference": "ہری پور"}
+{"id": "end06", "task": "city", "expected_lang": "en", "turns": ["People call me Fahad. I live in Haripur.", "Which city do I live in?"], "reference": "Haripur"}
+{"id": "urd07", "task": "city", "expected_lang": "ur", "turns": ["مجھے فہد کہتے ہیں۔ میری رہائش بدین میں ہے۔", "بتائیں میں کس شہر میں رہتا ہوں؟"], "reference": "بدین"}
+{"id": "end07", "task": "city", "expected_lang": "en", "turns": ["People call me Fahad. I live in Badin.", "Which city do I live in?"], "reference": "Badin"}
+{"id": "urd08", "task": "item", "expected_lang": "ur", "turns": ["آج بازار سے میں نے ایک لالٹین خریدی ہے۔", "میں بازار سے کیا لایا ہوں؟"], "reference": "لالٹین"}
+{"id": "end08", "task": "item", "expected_lang": "en", "turns": ["I bought a lantern at the market today.", "What did I buy there?"], "reference": "lantern"}
+{"id": "urd09", "task": "item", "expected_lang": "ur", "turns": ["آج بازار سے میں نے ایک بانسری خریدی ہے۔", "میں بازار سے کیا لایا ہوں؟"], "reference": "بانسری"}
+{"id": "end09", "task": "item", "expected_lang": "en", "turns": ["I bought a flute at the market today.", "What did I buy there?"], "reference": "flute"}
+{"id": "urd10", "task": "item", "expected_lang": "ur", "turns": ["آج بازار سے میں نے ایک دوربین خریدی ہے۔", "میں بازار سے کیا لایا ہوں؟"], "reference": "دوربین"}
+{"id": "end10", "task": "item", "expected_lang": "en", "turns": ["I bought a telescope at the market today.", "What did I buy there?"], "reference": "telescope"}
+{"id": "urd11", "task": "item", "expected_lang": "ur", "turns": ["آج بازار سے میں نے ایک کنگھی خریدی ہے۔", "میں بازار سے کیا لایا ہوں؟"], "reference": "کنگھی"}
+{"id": "end11", "task": "item", "expected_lang": "en", "turns": ["I bought a comb at the market today.", "What did I buy there?"], "reference": "comb"}
+{"id": "urd12", "task": "code", "expected_lang": "ur", "turns": ["میری پرچی پر 9472 لکھا ہے۔ اسے یاد رکھیں۔", "پرچی پر کون سا نمبر لکھا ہے؟"], "reference": "9472"}
+{"id": "end12", "task": "code", "expected_lang": "en", "turns": ["My slip says 9472. Please remember it.", "What number is on the slip?"], "reference": "9472"}
+{"id": "urd13", "task": "code", "expected_lang": "ur", "turns": ["میری پرچی پر 2163 لکھا ہے۔ اسے یاد رکھیں۔", "پرچی پر کون سا نمبر لکھا ہے؟"], "reference": "2163"}
+{"id": "end13", "task": "code", "expected_lang": "en", "turns": ["My slip says 2163. Please remember it.", "What number is on the slip?"], "reference": "2163"}
+{"id": "urd14", "task": "code", "expected_lang": "ur", "turns": ["میری پرچی پر 5048 لکھا ہے۔ اسے یاد رکھیں۔", "پرچی پر کون سا نمبر لکھا ہے؟"], "reference": "5048"}
+{"id": "end14", "task": "code", "expected_lang": "en", "turns": ["My slip says 5048. Please remember it.", "What number is on the slip?"], "reference": "5048"}
+{"id": "urd15", "task": "code", "expected_lang": "ur", "turns": ["میری پرچی پر 7831 لکھا ہے۔ اسے یاد رکھیں۔", "پرچی پر کون سا نمبر لکھا ہے؟"], "reference": "7831"}
+{"id": "end15", "task": "code", "expected_lang": "en", "turns": ["My slip says 7831. Please remember it.", "What number is on the slip?"], "reference": "7831"}
+{"id": "urd16", "task": "pet", "expected_lang": "ur", "turns": ["میرے پاس ایک بلی ہے جسے ہم چمکی بلاتے ہیں۔", "میری بلی کا نام بتا سکتے ہیں؟"], "reference": "چمکی"}
+{"id": "end16", "task": "pet", "expected_lang": "en", "turns": ["We have a cat we call Chumki.", "Can you tell me the name of my cat?"], "reference": "Chumki"}
+{"id": "urd17", "task": "pet", "expected_lang": "ur", "turns": ["میرے پاس ایک بلی ہے جسے ہم موتی بلاتے ہیں۔", "میری بلی کا نام بتا سکتے ہیں؟"], "reference": "موتی"}
+{"id": "end17", "task": "pet", "expected_lang": "en", "turns": ["We have a cat we call Moti.", "Can you tell me the name of my cat?"], "reference": "Moti"}
+{"id": "urd18", "task": "pet", "expected_lang": "ur", "turns": ["میرے پاس ایک بلی ہے جسے ہم دھاری بلاتے ہیں۔", "میری بلی کا نام بتا سکتے ہیں؟"], "reference": "دھاری"}
+{"id": "end18", "task": "pet", "expected_lang": "en", "turns": ["We have a cat we call Dhari.", "Can you tell me the name of my cat?"], "reference": "Dhari"}
+{"id": "urd19", "task": "pet", "expected_lang": "ur", "turns": ["میرے پاس ایک بلی ہے جسے ہم گڑیا بلاتے ہیں۔", "میری بلی کا نام بتا سکتے ہیں؟"], "reference": "گڑیا"}
+{"id": "end19", "task": "pet", "expected_lang": "en", "turns": ["We have a cat we call Guriya.", "Can you tell me the name of my cat?"], "reference": "Guriya"}
+{"id": "urd20", "task": "change", "expected_lang": "ur", "turns": ["میں اتوار کو مری جاؤں گا۔", "منصوبہ بدل گیا، اب میں حیدرآباد جاؤں گا۔", "اب میرا سفر کس شہر کی طرف ہو گا؟"], "reference": "حیدرآباد"}
+{"id": "end20", "task": "change", "expected_lang": "en", "turns": ["I am going to Murree on Sunday.", "Change of plans. I am going to Hyderabad instead.", "Which city am I travelling to now?"], "reference": "Hyderabad"}
+{"id": "urd21", "task": "change", "expected_lang": "ur", "turns": ["میں اتوار کو مری جاؤں گا۔", "منصوبہ بدل گیا، اب میں خانیوال جاؤں گا۔", "اب میرا سفر کس شہر کی طرف ہو گا؟"], "reference": "خانیوال"}
+{"id": "end21", "task": "change", "expected_lang": "en", "turns": ["I am going to Murree on Sunday.", "Change of plans. I am going to Khanewal instead.", "Which city am I travelling to now?"], "reference": "Khanewal"}
+{"id": "urd22", "task": "change", "expected_lang": "ur", "turns": ["میں اتوار کو مری جاؤں گا۔", "منصوبہ بدل گیا، اب میں چکوال جاؤں گا۔", "اب میرا سفر کس شہر کی طرف ہو گا؟"], "reference": "چکوال"}
+{"id": "end22", "task": "change", "expected_lang": "en", "turns": ["I am going to Murree on Sunday.", "Change of plans. I am going to Chakwal instead.", "Which city am I travelling to now?"], "reference": "Chakwal"}
+{"id": "urd23", "task": "change", "expected_lang": "ur", "turns": ["میں اتوار کو مری جاؤں گا۔", "منصوبہ بدل گیا، اب میں پشین جاؤں گا۔", "اب میرا سفر کس شہر کی طرف ہو گا؟"], "reference": "پشین"}
+{"id": "end23", "task": "change", "expected_lang": "en", "turns": ["I am going to Murree on Sunday.", "Change of plans. I am going to Pishin instead.", "Which city am I travelling to now?"], "reference": "Pishin"}

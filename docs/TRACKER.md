@@ -9,6 +9,11 @@ Update this file whenever a task starts or finishes: tick it, move it, and add t
 
 Stages 1–4 are complete on the balanced Mac run, including the [Independent Evaluation](RESULTS.md#independent-evaluation). See [results and limitations](RESULTS.md) for the matched comparisons and pilot. The [Urdu follow-up](URDU_FOLLOWUP.md) keeps step 125 as the bilingual reference for further experiments. The 5,000-example export improved Urdu reading and arithmetic but lost English passes. The [checkpoint 125 benchmark](CHECKPOINT_125.md) and local Gradio demo are complete. Remaining work includes the planned manual worksheet, Hub release, course report and final submission checks.
 
+## Multi-turn pilot from checkpoint 125
+
+- [x] 2026-12-28 · Junaid (Codex) · Started at 14:03 PKT on `8f139c0`. Froze 24 paired conversation scenarios in Urdu and English, a separate reported example and the general question sets. Launched a separate one-epoch run at 14:07 PKT from a verified copy of checkpoint 125. The matched Stage 3 runs and formal Stage 4 scores stay separate.
+- [x] 2026-12-28 · Junaid (Codex) · Finished 75/75 updates and exported at 14:14 PKT. Checked 156 paired questions plus a separate demo example. Urdu conversation passes rose from 3 to 13 of 24 and English from 7 to 24 of 24. English general passes stayed at 28/60, with six gains and six losses. English validation loss rose from 1.9392 to 1.9453, so checkpoint 125 remains live. The [pilot report](CONVERSATION_PILOT.md) includes the decision rule and limitations. All 96 public final answers matched on replay. No API calls or uploads.
+
 ## Checkpoint 125 evaluation and release preparation
 
 - [x] 2026-12-28 · Junaid (Codex) · Started at 13:20 PKT on `e69bd98`. Verified the 60 original step-125 responses and 120 prior baseline ratings. Scored 60 new responses and 240 order-balanced comparisons. All 420 records verified. Step 125 scored 5.81/10 and hit the cap once. New cost USD 0.278523, cumulative USD 0.897830. The WikiText cache lacked the test data, so we streamed the pinned split and matched all three datasets' baseline coverage. [Scores and limitations](CHECKPOINT_125.md).
