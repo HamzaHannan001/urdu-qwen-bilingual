@@ -211,6 +211,8 @@ urdu-qwen-bilingual/
 └── work/                   # outputs: data, runs, results, figures (not committed)
 ```
 
+The table records the original plan. The [final report](report/Qwen-Bilingual-Technical-Report.pdf) and [tracker](TRACKER.md#deliverables) document the actual release. The team hosted the three demo checkpoints privately and kept the matched research exports local.
+
 | # | Deliverable | Definition of done |
 |---|---|---|
 | 1 | Code repository | One command per stage; seeds fixed; `README` reproduces every table |
