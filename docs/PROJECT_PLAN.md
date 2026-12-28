@@ -9,6 +9,8 @@
 
 ---
 
+The [Mac replay commands](REPLAY.md) preserve the observed training windows. Use the [checkpoint 125 benchmark](CHECKPOINT_125.md) for the separate demo candidate and retain the matched exports for RQ2. The [conversation pilot](CONVERSATION_PILOT.md) evaluates short follow-ups separately.
+
 ## 0. What Assignment 1 already gives us (from `submission/`)
 
 **Assignment 1 data (Google Drive):** https://drive.google.com/drive/folders/1t7yA6X2kbKrWQQKJ1jt-8OS-pPrxtR2T. It holds `train_data/` (`train.txt`, `val.txt`, `test.txt`). Run `python3.12 run.py download-a1-corpus` to verify the three splits under `work/train_data/`. Stage 1 uses that directory by default.

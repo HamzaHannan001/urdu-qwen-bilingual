@@ -118,6 +118,10 @@ On 30 Urdu-target prompts, CPT → SFT averaged **9.13/10 for language consisten
 
 The narrow Arabic letter-variant check flagged no responses. It does not measure broader spelling quality. The English example illustrates an individual regression. The full test results above provide the English retention comparison.
 
+## Candidate benchmark
+
+The original continuation checkpoint 125 scored **5.81/10** on the same 60 prompts. Its head-to-head scores were 57.9% against Instruct and 53.3% against base. Both preference intervals include 50%. Its Urdu correctness score was only 1.93/10. See the [formal evaluation](CHECKPOINT_125.md) and [replay procedure](REPLAY.md). These results do not replace the matched RQ2 comparison.
+
 ## Follow-up Urdu pilot
 
 After Stage 4 we fine-tuned a copy of CPT → SFT checkpoint 75 on a different mix of 1,347 Urdu and 429 English conversations. The one-pass pilot used a fresh optimizer, shuffled examples, synthetic and original data, and 111 updates. It stays outside RQ2.
@@ -137,6 +141,8 @@ The pilot passed three reading questions, one calculation and one selection task
 Finishing the CPT arm's 10,517-conversation schedule reduced cutoffs from 26 to 10 on the original 30 Urdu prompts. Of five raw checkpoints, step 125 passed 21/72 new questions, two more than step 75. Both passed just 3/36 in Urdu.
 
 On a second, fresh test, another 5,000 conversations improved reading and arithmetic. Urdu passes rose from 3/48 to 8/48 while English passes fell from 12/24 to 9/24. Both models missed all eight English-to-Urdu translations. We retained the original step 125 as an experimental reference and kept the matched RQ2 exports unchanged.
+
+A separate [conversation pilot](CONVERSATION_PILOT.md) improved short recall in both languages. English general passes stayed level, but factual accuracy fell and English validation loss increased. The original checkpoint remains the demo reference.
 
 See the [checkpoint table, data sources, translation probe and replay commands](URDU_FOLLOWUP.md). These blinded model reviews are separate from Stage 4 judging and the pending human worksheet.
 

@@ -1,0 +1,23 @@
+# Supply model_name_or_path=<original checkpoint-125> and the separate follow-up data root.
+base: sft_on_cpt.yaml
+run_name: urdu5000
+model_name_or_path: null
+max_train_examples: null
+max_length: 768
+examples_per_step: 20
+per_device_batch_size: 1
+precision: fp32
+optim: adamw_torch
+dataloader_num_workers: 0
+assistant_logits_only: true
+group_by_length: false
+learning_rate: 1.2e-5
+warmup_ratio: 0.06
+logging_steps: 1
+save_steps: 125
+eval_steps: 125
+eval_max_examples: 96
+report_to: none
+sample_max_new_tokens: 96
+delete_checkpoints: false
+save_total_limit: 2

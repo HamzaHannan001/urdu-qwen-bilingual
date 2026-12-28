@@ -14,7 +14,11 @@ The 28 December 2026 experiment used 15M tokens for continual pre-training (CPT)
 
 CPT improved Urdu text prediction. The difference in answer scores was inconclusive across 60 prompts. The CPT → SFT model hit the output limit on 26 of 30 Urdu responses. Treat these checkpoints as research models.
 
+**[Checkpoint 125 benchmark](docs/CHECKPOINT_125.md).** On the same 60 prompts, step 125 scored 5.81/10, Instruct 5.32 and base 4.92. Only one step-125 answer hit the limit. Its Urdu correctness remained low at 1.93/10. This candidate is separate from the matched comparison. [Try the private demo](demo/README.md) or [replay the experiments](docs/REPLAY.md).
+
 **[Urdu follow-up](docs/URDU_FOLLOWUP.md).** After completing the 10,517-conversation schedule on the CPT arm, we compared five checkpoints. Step 125 led by two English answers. Training it on another 5,000 examples raised Urdu passes from 3 to 8 out of 48 and reduced English passes from 12 to 9 out of 24. Both models missed all eight fresh translations into Urdu. The matched results above and the demo defaults are unchanged.
+
+**[Conversation pilot](docs/CONVERSATION_PILOT.md).** An extra 1,500 examples raised short Urdu recall from 3/24 to 13/24 and English recall from 7/24 to 24/24. English factual answers fell from 9/10 to 5/10 and validation loss rose slightly. We kept the original step 125 for the demo.
 
 [Full results and charts](docs/RESULTS.md) · [Independent Evaluation](docs/RESULTS.md#independent-evaluation) · [Failure analysis](docs/RESULTS.md#failure-analysis) · [Artifact checksums](docs/experiment/checksums.sha256)
 
@@ -94,11 +98,11 @@ python3.12 run.py stage2 --root work/balanced --budget balanced --engine torch
 
 The budget selects mixtures and the main checkpoint (`cpt-u75-15M`). It leaves hardware settings, SFT and evaluation budgets unchanged. Stage 1 records the budget in `data_inputs.json`. Older manifests without a budget use `standard`. Training, evaluation and Hub uploads check the selected budget against that manifest.
 
-The [tracker](docs/TRACKER.md) lists the Mac run's batch and checkpoint overrides. To reproduce those settings after calibration, activate the virtual environment and set `export HW_PROFILE="$PWD/work/balanced/hw_profile.json"`. Preview the commands with `python3.12 run.py stage2 --root work/balanced --budget balanced --dry-run`. Append the recorded overrides to the `--set` list of each `train.cpt` command before running it. Preserve the same overrides when resuming.
+To repeat the measured Mac runs, use `--replay-mac` with `--budget balanced` for Stages 2 and 3 in a fresh root. This selects the recorded PyTorch settings and the matched 100-update training window. See [replay instructions](docs/REPLAY.md) for the continuation, checkpoint 125 and the separate 5,000-example recipe.
 
 ## Hugging Face Hub (model weights deliverable)
 
-Publication is pending. The three planned Hub repositories will each contain a bf16 checkpoint (about 1 GB) and a model card covering data, hyperparameters, evaluation and limitations. The repository names below are placeholders until a namespace is chosen.
+Publication is pending. The publisher checks partial SFT counts against trainer state and distinguishes the 10,517-example pool from the 6,400 examples consumed. It leaves checkpoint 125 separate. The three planned Hub repositories will each contain a bf16 checkpoint (about 1 GB) and a model card covering data, hyperparameters, evaluation and limitations. The repository names below are placeholders until a namespace is chosen.
 
 | Repo | Model | Ready after |
 |---|---|---|
@@ -217,9 +221,9 @@ python -m train.plot_curves work/runs/sft-on-cpt work/runs/sft-on-base --out wor
 
 The standard recipe below uses 15,000 examples per arm. The [Mac recovery run](docs/TRACKER.md#stage-3-sft-matched-mac-runs) used a 10,517-example pool, seed 42 and a 165-update cosine schedule. The local launcher stopped both arms at update 100 (6,400 conversations). Setting `max_train_examples=6400` changes the sample order and `max_steps=100` changes the schedule. The balanced flag only changes CPT.
 
-**Mac run details.** Preview the Stage 3 commands with `python3.12 run.py stage3 --root work/balanced --budget balanced --dry-run`. Both trainers used `per_device_batch_size=1 gradient_checkpointing=false assistant_logits_only=true logging_steps=1 save_steps=25 max_train_examples=10517` under one `--set`, plus the resolved CPT model path for the CPT arm. The preliminary benchmark used `--benchmark 3` with a pool of 192 examples instead.
+**Mac run details.** Preview the matched commands with `python3.12 run.py stage3 --root work/replay --budget balanced --replay-mac --dry-run`. Both arms share [one configuration](configs/sft_matched.yaml). Only the starting model and run name differ.
 
-The initial CPT arm ran out of memory at update 83. Recovery copied checkpoint 75 and its optimizer and scheduler to a separate root, `work/sft6400`. A local callback enabled non-reentrant activation checkpointing for both arms starting with update 76, cleared the MPS cache at update boundaries during recovery and the direct run, and requested evaluation, saving and stopping at update 100. The standard trainer does not include that one-off callback. The final sample order and learning rates matched across arms. Check `trainer_state.json` and the local `training_window.json` for actual updates. The original `resolved_config.json` records the initial settings.
+The initial CPT arm ran out of memory at update 83. Recovery copied checkpoint 75 and its optimizer and scheduler to a separate root, `work/sft6400`. A local callback enabled non-reentrant activation checkpointing for both arms starting with update 76, cleared the MPS cache at update boundaries during recovery and the direct run, and requested evaluation, saving and stopping at update 100. The replay option reproduces these update boundaries from a fresh start. The final sample order and learning rates matched across arms. Check `trainer_state.json` and the local `training_window.json` for actual updates. The original `resolved_config.json` records the initial settings.
 
 The [follow-up recipe and replay commands](docs/URDU_FOLLOWUP.md#evaluation-and-replay) use separate local roots, `work/sft10517` and `work/urdu5000`. Keep `work/sft6400` for RQ2, the demo and publication.
 

@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 
+from data_prep.common import SYSTEM_PROMPT
 from train.run_state import require_export
 
 CARD = """---
@@ -63,12 +64,37 @@ pre-training corpus. Not for medical, legal, religious or other high-stakes advi
 came from public web/news sources and may carry their biases.
 """
 
-USAGE_SFT = """msgs = [{"role": "user", "content": "پاکستان کا قومی پھول کون سا ہے؟"}]
-ids = tok.apply_chat_template(msgs, add_generation_prompt=True, return_tensors="pt")
-out = model.generate(ids, max_new_tokens=256, repetition_penalty=1.1)
-print(tok.decode(out[0, ids.shape[1]:], skip_special_tokens=True))"""
+USAGE_SFT = f"""msgs = [{{"role": "system", "content": {SYSTEM_PROMPT!r}}},
+        {{"role": "user", "content": "پاکستان کا قومی پھول کون سا ہے؟"}}]
+inputs = tok.apply_chat_template(msgs, add_generation_prompt=True, return_tensors="pt", return_dict=True)
+out = model.generate(**inputs, max_new_tokens=256, repetition_penalty=1.1, do_sample=False)
+print(tok.decode(out[0, inputs["input_ids"].shape[1]:], skip_special_tokens=True))"""
 USAGE_CPT = """ids = tok("لاہور پاکستان کا", return_tensors="pt")
 print(tok.decode(model.generate(**ids, max_new_tokens=60)[0]))"""
+
+
+def sft_counts(run: Path, cfg: dict, hp: dict) -> None:
+    """Distinguish the shuffled pool from the prefix actually trained."""
+    state_path = run / "trainer_state.json"
+    state = json.loads(state_path.read_text()) if state_path.exists() else {}
+    window_path = run / "training_window.json"
+    if not window_path.exists():
+        if state.get("global_step", 0) < state.get("max_steps", 0):
+            raise ValueError("Partial SFT export needs training_window.json for accurate counts")
+        return
+    window = json.loads(window_path.read_text())
+    pool, steps = window["original_pool"], window["updates"]
+    scheduled, seen = window["scheduled_updates"], window["examples"]
+    if (any(type(n) is not int or n <= 0 for n in (pool, steps, scheduled, seen))
+            or window["run"] != cfg["run_name"] or pool != cfg["train_examples"]
+            or scheduled != cfg["total_steps"] or steps > scheduled
+            or (steps, scheduled) != (state.get("global_step"), state.get("max_steps"))
+            or seen != min(pool, steps * cfg["examples_per_step"])):
+        raise ValueError("Training window disagrees with the SFT configuration or trainer state")
+    hp.pop("num_train_epochs", None)
+    hp.update(training_pool=pool, train_examples=seen, completed_updates=steps, scheduled_updates=scheduled)
+    if "activation_checkpointing_from_update" in window:
+        hp["activation_checkpointing_from_update"] = window["activation_checkpointing_from_update"]
 
 
 def main():
@@ -90,13 +116,19 @@ def main():
             "train_examples", "seed"]
     hp = {k: cfg.get(k, summ.get(k)) for k in keys if cfg.get(k, summ.get(k)) is not None}
     hp["precision"], hp["hardware"] = summ.get("precision"), summ.get("device")
-    hp["train_runtime_hours"] = summ.get("train_runtime_hours")
+    runtime = "resume_runtime_hours" if summ.get("resumed_from") else "train_runtime_hours"
+    hp[runtime] = summ.get("train_runtime_hours")
+    if a.kind == "sft":
+        sft_counts(Path(a.run), cfg, hp)
+    source = hp.get("model_name_or_path")
+    if source and (Path(source).is_dir() or source.startswith((".", "/", "~")) or "\\" in source):
+        hp["model_name_or_path"] = "Local checkpoint"
     hp_rows = "\n".join(f"| {k} | {v} |" for k, v in hp.items() if v is not None)
     if a.kind == "cpt":
         title, kind_tag = "Qwen2.5-0.5B Urdu CPT", "continual-pretraining"
         blurb = "Base model after continual pre-training. Not instruction-tuned: use it for completion or as an SFT starting point."
-        data = ("Packed 1,024-token blocks: cleaned, near-deduplicated Urdu corpus (Assignment 1, 237k docs) "
-                "mixed with FineWeb-Edu English replay; mixture `" + str(cfg.get("train_dir")) + "`.")
+        data = ("Packed 1,024-token blocks of cleaned, near-deduplicated Assignment 1 Urdu text "
+                "mixed with FineWeb-Edu English replay. Mixture `" + Path(cfg.get("train_dir", "unknown")).name + "`.")
         b, af = summ.get("before") or {}, summ.get("after") or {}
         ev = ["| validation set | before CPT | after CPT |", "|---|---|---|"]
         for lang in ("ur", "en"):
@@ -106,12 +138,14 @@ def main():
         usage = USAGE_CPT
     else:
         title, kind_tag = "Qwen2.5-0.5B Urdu–English chat", "sft"
-        blurb = ("Bilingual chat model (ChatML). Replies in the language of the question."
-                 if "cpt" in str(cfg.get("model_name_or_path")) else
-                 "Direct-SFT control model (no CPT), released for the RQ2 comparison.")
-        data = (f"{hp.get('train_examples', '?')} bilingual instruction–response conversations (Aya, Bactrian-X, "
-                "XL-Sum, Alpaca-cleaned, Dolly, No Robots), filtered for language, contact info, repetition and "
-                "decontaminated against the evaluation prompts; loss on assistant tokens only.")
+        blurb = {"sft-on-cpt": "Bilingual chat model trained on the Urdu CPT checkpoint.",
+                 "sft-on-base": "Direct-SFT control trained on the original Qwen base model."}.get(
+                     cfg.get("run_name"), "Bilingual ChatML instruction-tuning experiment.")
+        data = (f"{hp.get('train_examples', '?')} bilingual instruction–response conversations. "
+                "Only assistant replies and their closing tokens contribute to the loss.")
+        if cfg.get("run_name") in ("sft-on-cpt", "sft-on-base"):
+            data += (" The source pool includes Aya, Bactrian-X, XL-Sum, Alpaca-cleaned, Dolly and No Robots. "
+                     "Screening covered language, contact information, repetition and evaluation overlap.")
         ev = []
         usage = USAGE_SFT
     if a.results and os.path.exists(os.path.join(a.results, "report_tables.md")):

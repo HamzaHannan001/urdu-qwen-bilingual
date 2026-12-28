@@ -34,10 +34,11 @@ from eval.models import load, parse_specs
 from train import device
 
 
-def load_docs(spec):
+def load_docs(spec, wikitext_revision=None):
     if spec == "hf:wikitext":
         from datasets import load_dataset
-        rows = load_dataset("Salesforce/wikitext", "wikitext-103-raw-v1", split="test", streaming=True)
+        rows = load_dataset("Salesforce/wikitext", "wikitext-103-raw-v1", split="test",
+                            streaming=True, revision=wikitext_revision)
         docs, cur = [], []
         for row in rows:
             line = row["text"]
@@ -111,6 +112,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--model", action="append", required=True, metavar="NAME=PATH")
     p.add_argument("--dataset", action="append", required=True, metavar="NAME=PATH")
+    p.add_argument("--wikitext-revision", help="Hub revision for the hf:wikitext test split")
     p.add_argument("--max-tokens", type=int, default=200_000, help="per dataset (0 = all)")
     p.add_argument("--context", type=int, default=1024)
     p.add_argument("--stride", type=int, default=512)
@@ -124,6 +126,10 @@ def main():
     inputs = {d: {"source": spec, "digest": None if spec == "hf:wikitext" else file_digest(spec),
                   "context": a.context, "stride": a.stride, "max_tokens": a.max_tokens}
               for d, spec in datasets.items()}
+    if a.wikitext_revision:
+        for item in inputs.values():
+            if item["source"] == "hf:wikitext":
+                item["revision"] = a.wikitext_revision
     for name, path in parse_specs(a.model).items():
         out_path = os.path.join(a.out, f"{name}.json")
         res = json.load(open(out_path)) if os.path.exists(out_path) and not a.overwrite else {}
@@ -138,7 +144,7 @@ def main():
         eos = tok.convert_tokens_to_ids(EOT)
         for d in todo:
             if d not in doc_cache:
-                doc_cache[d] = load_docs(datasets[d])
+                doc_cache[d] = load_docs(datasets[d], a.wikitext_revision)
             ids, n_bytes, n_docs = build_stream(doc_cache[d], tok, a.max_tokens)
             t0 = time.time()
             nll, n = strided_nll(model, ids, eos, a.context, a.stride, a.batch_size)
