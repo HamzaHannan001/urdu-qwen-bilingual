@@ -14,3 +14,7 @@ stage1_outputs/
 .ipynb_checkpoints/
 .venv/
 work/
+
+# Generated evaluation snapshot includes gated source text.
+/eval/prompts.jsonl
+/eval/prompts_stats.json

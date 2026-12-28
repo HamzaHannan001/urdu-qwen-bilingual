@@ -44,6 +44,34 @@ def test_pad_collator():
     assert b["labels"][1, 1:].eq(-100).all() and b["attention_mask"].sum() == 4
 
 
+@pytest.mark.parametrize("batch_size", [1, 2])
+def test_assistant_logits_preserve_loss_and_gradients(batch_size):
+    import torch
+    from transformers import Qwen2Config, Qwen2ForCausalLM
+    from train.sft import PadCollator
+
+    rows = [
+        {"input_ids": [1, 2, 3, 4, 5, 6, 7, 8], "labels": [-100, -100, 3, 4, -100, -100, 7, 8]},
+        {"input_ids": [2, 3, 4, 5, 6], "labels": [-100, -100, -100, 5, 6]},
+    ][:batch_size]
+    model = Qwen2ForCausalLM(Qwen2Config(vocab_size=16, hidden_size=16, intermediate_size=32,
+                                         num_hidden_layers=1, num_attention_heads=2, num_key_value_heads=1))
+    full = PadCollator(0)(rows)
+    compact = PadCollator(0, assistant_logits_only=True)(rows)
+    torch.testing.assert_close(full["input_ids"], compact["input_ids"])
+    torch.testing.assert_close(full["attention_mask"], compact["attention_mask"])
+    assert compact["logits_to_keep"].numel() < full["input_ids"].shape[1]
+    expected = model(**full).loss
+    expected.backward()
+    gradients = [p.grad.clone() for p in model.parameters()]
+    model.zero_grad()
+    actual = model(**compact).loss
+    actual.backward()
+    torch.testing.assert_close(actual, expected)
+    for parameter, gradient in zip(model.parameters(), gradients):
+        torch.testing.assert_close(parameter.grad, gradient)
+
+
 def test_rouge_l_unicode():
     from eval.auto_metrics import rouge_l, lcs_len, has_loop
     assert lcs_len("a b c d".split(), "a c d".split()) == 3

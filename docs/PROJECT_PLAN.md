@@ -4,8 +4,8 @@
 **Base model:** `Qwen/Qwen2.5-0.5B`. **Baselines:** the same base model, untouched, and `Qwen/Qwen2.5-0.5B-Instruct`
 **Pipeline:** Assignment 1 corpus → CPT (Urdu plus 20–30% English replay) → SFT (ChatML, bilingual) → Evaluation and ablations → Report, HF Hub, demo
 
-**Compute:** one Mac Studio (Apple M1 Max, 32 GB unified memory, about 150 GB free). Every stage runs locally through `run.py` (§0.1).
-**Progress:** [`docs/TRACKER.md`](TRACKER.md).
+**Compute:** one Mac Studio (Apple M1 Max, 32 GB unified memory, about 150 GB free). Training and generation run locally. Stage 4 uses an external judge for the scored evaluation.
+**Progress:** [Tracker](TRACKER.md) · [Measured results](RESULTS.md) · [Independent Evaluation](RESULTS.md#independent-evaluation)
 
 ---
 
@@ -31,6 +31,8 @@
 | Perplexity | 200 k tokens per dataset |
 
 These are the standard budgets. For the nine-hour Stage 2 window on 2026-12-27, use `--budget balanced` with 15 M main tokens and 2.5 M per RQ1 ratio. Keep global batch sizes, starting model, sampling procedure, validation sets and downstream budgets fixed. Compare ratios only within the same budget. Report the shorter training duration as a limitation for both RQ1 and the CPT starting point for RQ2.
+
+The 28 December Stage 3 recovery retained the 10,517-example pool, seed 42, length grouping and 165-update cosine schedule. Both arms stopped after 100 updates of 64 conversations (6,400 per arm). The smaller sample, partial schedule and length-grouped order limit comparisons with the standard recipe. See the [recovery procedure](../README.md#stage-3-supervised-fine-tuning-implemented).
 
 | Asset (A1) | Where | Reuse in project |
 |---|---|---|
@@ -119,11 +121,12 @@ Processing steps:
 
 - `train/sft.py`, built on HF `Trainer` (implemented; trl was not used, to avoid trl/transformers version conflicts). The **ChatML** text is rendered exactly as Qwen's own template renders it; a test checks this.
 - **Loss on assistant tokens only.** Labels come from character offsets of the assistant spans and include the closing `<|im_end|>`. The saved model stops at `<|im_end|>`, which is both its generation EOS and its tokenizer EOS.
-- Hyper-parameters: max length 1,536 (Urdu ≈ 3.07 Qwen tokens per word), **1 epoch over a fixed 15 k-conversation subset** (same subset and seed for both RQ2 runs), **LR 2e-5** for full fine-tuning or 1e-4 for LoRA (`r=32`), cosine schedule, 3% warmup, effective batch 64 conversations, length-grouped batches. NEFTune α=5 is an optional ablation.
+- The Mac runs used `assistant_logits_only=true` to compute vocabulary scores at supervised prediction positions while retaining the whole input for attention. Tiny Qwen tests compare loss and gradients against full projection.
+- Standard hyper-parameters: max length 1,536 (Urdu ≈ 3.07 Qwen tokens per word), **1 epoch over a fixed 15 k-conversation subset** (same subset and seed for both RQ2 runs), **LR 2e-5** for full fine-tuning or 1e-4 for LoRA (`r=32`), cosine schedule, 3% warmup, effective batch 64 conversations, length-grouped batches. NEFTune α=5 is an optional ablation.
 - **Two SFT runs, needed for RQ2. Identical data, hyper-parameters and seed:**
   1. `sft-on-cpt`: CPT checkpoint followed by SFT. This is **the final model**.
   2. `sft-on-base`: the original `Qwen2.5-0.5B` followed by SFT. This is the direct-SFT control.
-- Push both to the Hub, with adapters and merged versions.
+- Publish the two full SFT exports to the Hub after the namespace and model cards are approved. The follow-up Urdu pilot stays outside RQ2.
 
 ---
 
@@ -132,8 +135,8 @@ Processing steps:
 ### 4.1 Perplexity (required)
 - Compute token-level PPL with a strided sliding window (1,024 context, stride 512) on:
   - **Urdu:** the A1 `test.txt` (2,373 docs, never trained on).
-  - **English:** the held-out FineWeb-edu slice and the wikitext-103 test split. This English PPL is the forgetting measure for RQ1.
-- Models: Base, CPT (each mix), SFT-on-CPT, SFT-on-base and Instruct.
+  - **English:** the held-out FineWeb-edu slice and the WikiText-103 test split. This English PPL is the forgetting measure for RQ1.
+- Models: Base, CPT (each mix), SFT-on-CPT, SFT-on-base and Instruct. The Mac run capped each test set at 200k tokens, scoring a prefix of complete documents. See [actual coverage](RESULTS.md#test-perplexity-and-bits-per-byte).
 - All models share the Qwen tokenizer, so token-level PPL is directly comparable. Also report **bits per byte**, which is also comparable to the A1 tokenizer analysis.
 
 ### 4.2 LLM-as-a-Judge (required, 50+ prompts)
@@ -145,7 +148,7 @@ Processing steps:
 | Summarization (XL-Sum **test** articles, truncated) | 10 | 10 |
 | Translation | 10 (Ur→En) | 10 (En→Ur), taken from FLORES-200 devtest `urd_Arab` |
 
-FLORES+ is gated on Hugging Face: accept its terms before Stage 1. Without access, `build_eval_prompts` falls back to OPUS-100, which is mostly Quran translation and should be avoided for the final eval set.
+FLORES+ is gated on Hugging Face: accept its terms before Stage 1. The Mac run used FLORES+. OPUS-100 is a separate option selected with `--translation-source opus`. Changing the source requires freezing a new evaluation set before data preparation.
 
 - Generation settings, identical for all models: chat template applied (none for the raw base model, which gets a few-shot prompt instead), greedy decoding, `max_new_tokens=512`, `repetition_penalty=1.1`.
 - **Judge.** Use OpenAI GPT-6.2 Sol with medium reasoning effort, strict JSON and the same rubric for every model. Batch the 300 pointwise and 240 pairwise judgments. Keep cumulative evaluation spending within USD 15, including pilots and retries.
@@ -153,7 +156,7 @@ FLORES+ is gated on Hugging Face: accept its terms before Stage 1. Without acces
   - The judge returns JSON with scores and a one-line rationale.
   - Bias controls: the model identity is hidden, the order is randomized, and the judge also does a pairwise comparison of the final model against Instruct with both orderings.
 - **Automatic side metrics:** the language-match rate (script ratio or LID on responses), chrF++ for translation (`sacrebleu`) and ROUGE-L for summarization.
-- Report the mean ± 95% bootstrap CI per task and language. Manually spot-check about 15 judge decisions to validate the judge.
+- Report the mean ± 95% bootstrap CI per task and language. The planned manual spot check covers 15 decisions. The separate [Independent Evaluation](RESULTS.md#independent-evaluation) used GPT-6.3 Astra (High) to score the same sample blind, then compare judgments. Report the two reviews separately.
 
 ### 4.3 Required experiment, RQ1: Urdu proportion against English retention
 - **Controlled variable:** the Urdu share in CPT, at **50 / 75 / 90 / 100%** (75% is also the main run's ratio).
@@ -168,7 +171,7 @@ FLORES+ is gated on Hugging Face: accept its terms before Stage 1. Without acces
 - Add a significance check: a paired bootstrap, or a Wilcoxon test over the 60 prompt-level scores.
 
 ### 4.5 Failure-case analysis (required for the report)
-Collect 8–12 annotated examples:
+The [failure analysis](RESULTS.md#failure-analysis) documents ten selected examples and the limits of the script check. The report should cover
 - hallucinated facts
 - code-switching, i.e. an English reply to an Urdu prompt or Roman Urdu output
 - English forgetting, i.e. worse English answers after CPT than the base model gives
